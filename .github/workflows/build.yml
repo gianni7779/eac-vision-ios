@@ -23,3 +23,12 @@ jobs:
         with:
           name: EACVision-iPhone-unsigned-IPA
           path: EACVision-unsigned.ipa
+      - name: Publish IPA as release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view ipa >/dev/null 2>&1; then
+            gh release upload ipa EACVision-unsigned.ipa --clobber
+          else
+            gh release create ipa EACVision-unsigned.ipa --title "EAC Vision iPhone (IPA senza firma)" --notes "IPA non firmata dell'ultima build: firmala con Xcode, AltStore, SideStore o Sideloadly." --latest
+          fi

@@ -1209,6 +1209,16 @@ struct NotificationsSettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                SectionCard(title: "AVVISI NELL'APP", symbol: "macwindow.badge.clock") {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Mentre EAC Vision è aperta: banner in alto con la foto del rilevamento (persona, veicolo, animale o movimento); lo tocchi e si apre il live di quella telecamera.")
+                            .foregroundStyle(Theme.dim)
+                        Toggle("Notifiche in app", isOn: Binding(
+                            get: { store.inAppNotify },
+                            set: { store.inAppNotify = $0 }
+                        ))
+                    }
+                }
                 SectionCard(title: "AVVISI SUL TELEFONO", symbol: "bell.badge.fill") {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("EAC Vision invia gli avvisi tramite Home Assistant Companion anche quando EAC Vision è chiusa. Scegli questo iPhone e attiva i tipi di rilevamento disponibili.")

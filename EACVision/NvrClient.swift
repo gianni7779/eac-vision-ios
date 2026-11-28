@@ -122,8 +122,18 @@ final class NvrStore: ObservableObject {
     @Published var selectedTab: AppTab = .live
     @Published var pendingJump: RecordingJump?
     @Published var pendingLiveCamera: LiveCameraRequest?
+    /// Rilevamento appena arrivato dal registratore: mostra il banner in app finché lo apri o scade.
+    @Published var detection: NvrEvent?
     private(set) var baseURL: URL?
     private(set) var key = KeyStore.read()
+    private var detectionTask: Task<Void, Never>?
+    private var seenDetectionIds: Set<String> = []
+    private var detectionScanDone = false
+
+    var inAppNotify: Bool {
+        get { UserDefaults.standard.object(forKey: "eac-inapp-notify") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "eac-inapp-notify") }
+    }
 
     init() {
         let saved = UserDefaults.standard.string(forKey: "nvr-base-url")
@@ -132,6 +142,51 @@ final class NvrStore: ObservableObject {
             baseURL = url
             connected = true
         }
+        startDetectionWatcher()
+    }
+
+    // MARK: Notifiche in app (rilevamenti del registratore mentre l'app è aperta)
+
+    private func startDetectionWatcher() {
+        guard detectionTask == nil else { return }
+        detectionTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                await self?.pollDetections()
+            }
+        }
+    }
+
+    private func pollDetections() async {
+        guard connected, inAppNotify, baseURL != nil else { return }
+        do {
+            let events = try await events(limit: 5)
+            if !detectionScanDone {
+                // primo giro: si segna tutto senza mostrare banner di eventi vecchi
+                detectionScanDone = true
+                seenDetectionIds = Set(events.map(\.id))
+                return
+            }
+            guard let newest = events.first,
+                  !seenDetectionIds.contains(newest.id),
+                  newest.start > Date().timeIntervalSince1970 * 1000 - 60_000 else { return }
+            seenDetectionIds.insert(newest.id)
+            withAnimation { detection = newest }
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                if self?.detection?.id == newest.id { self?.detection = nil }
+            }
+        } catch {
+            // il registratore non offre gli eventi (versione senza AI): si riprova più tardi
+        }
+    }
+
+    /// Il tocco sul banner: apre il live della telecamera del rilevamento.
+    func openDetection() {
+        guard let ev = detection else { return }
+        pendingLiveCamera = LiveCameraRequest(cameraId: ev.cam)
+        selectedTab = .live
+        detection = nil
     }
 
     func handleDeepLink(_ link: URL) {
@@ -315,6 +370,9 @@ final class NvrStore: ObservableObject {
         cameras = []
         allCameras = []
         availableViews = []
+        detection = nil
+        detectionScanDone = false
+        seenDetectionIds.removeAll()
         KeyStore.save("")
         UserDefaults.standard.removeObject(forKey: "nvr-address")
         UserDefaults.standard.removeObject(forKey: "nvr-base-url")
@@ -347,14 +405,18 @@ final class NvrStore: ObservableObject {
         try await fetch("/eacnvr/noise", query: [URLQueryItem(name: "cam", value: camera.id), URLQueryItem(name: "day", value: day)])
     }
 
-    func events() async throws -> [NvrEvent] {
-        try await fetch("/eacnvr/events", query: [URLQueryItem(name: "limit", value: "100")])
+    func events(limit: Int = 100) async throws -> [NvrEvent] {
+        try await fetch("/eacnvr/events", query: [URLQueryItem(name: "limit", value: String(limit))])
     }
 
     func events(for camera: NvrCamera, day: String) async throws -> [NvrEvent] {
         try await fetch("/eacnvr/events", query: [URLQueryItem(name: "cam", value: camera.id),
                                                   URLQueryItem(name: "day", value: day),
                                                   URLQueryItem(name: "limit", value: "500")])
+    }
+
+    func eventImage(_ event: NvrEvent) -> URL? {
+        endpoint("/eacnvr/event.jpg", query: [URLQueryItem(name: "id", value: event.id)])
     }
 
     private func control(_ path: String, query: [URLQueryItem]) async throws {

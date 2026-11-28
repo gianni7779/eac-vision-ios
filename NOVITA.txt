@@ -1,13 +1,23 @@
-EAC VISION PER IPHONE - VERSIONE 1.2.6
+EAC VISION PER IPHONE - VERSIONE 1.3.0
 Electronic Ascione Company
 ====================================
 
 INSTALLAZIONE
-  EACVision-1.2.6-unsigned.ipa e il pacchetto corrente.
-  L'IPA non e firmato: per installarlo bisogna firmarlo con Xcode,
+  EACVision-1.3.0-unsigned.ipa (anche su GitHub, release "ipa").
+  L'IPA non e firmata: per installarla bisogna firmarla con Xcode,
   AltStore, SideStore o Sideloadly.
 
-NOVITA
+NOVITA 1.3.0
+  - Notifiche in app: mentre EAC Vision e aperta, un banner in alto
+    mostra il rilevamento del registratore con la foto (persona,
+    veicolo, animale o movimento). Lo tocchi e si apre il live di
+    quella telecamera. Si attiva e disattiva in Impostazioni >
+    Notifiche > "Notifiche in app".
+  - Con l'add-on aggiornato (0.1.16) le registrazioni mostrano
+    l'orario vero dei fotogrammi, allineato all'orologio a schermo
+    della telecamera, e gli eventi si aprono nel punto giusto.
+
+NOVITA 1.2.6
   - Registrazioni piu fluide quando scorri la linea all'indietro: l'anteprima
     mostra un fotogramma fermo senza avviare un secondo video.
   - Schermo intero per le registrazioni con linea del tempo, audio, velocita
