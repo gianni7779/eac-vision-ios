@@ -2,6 +2,11 @@
 
 Client iOS per **EAC Vision Home Assistant** e **EAC Vision AI Home Assistant**. Interfaccia rinnovata in stile app moderna: navigazione a schede in basso (Live, Registrazioni, Eventi, Impostazioni), sfondo sfumato blu scuro, pannelli in vetro, chip di comando e feedback aptico. Mostra le camere ONVIF selezionate nella vista, live HLS con audio nella vista singola, registrazioni H24 con anteprima durante lo scorrimento e gli eventi della versione AI.
 
+## Novità 1.3.0
+
+- Notifiche in app: mentre EAC Vision è aperta, un banner in alto mostra i rilevamenti del registratore con la foto (persona, veicolo, animale o movimento); lo tocchi e si apre il live di quella telecamera. Interruttore in Impostazioni → Notifiche → "Notifiche in app".
+- Con l'add-on aggiornato (0.1.16) l'orario delle registrazioni corrisponde all'orologio a schermo delle telecamere e gli eventi si aprono nel punto giusto.
+
 ## Novità 1.2.6
 
 - Scorrimento delle registrazioni più regolare anche all'indietro: l'anteprima mostra un fotogramma fermo e processa solo l'ultima posizione richiesta, senza riprodurre un secondo video durante il trascinamento. La barra disegna i segmenti in un unico passaggio anche quando ci sono molti file da un minuto.
