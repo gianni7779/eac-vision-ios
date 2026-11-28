@@ -594,8 +594,8 @@ struct RecordingsView: View {
                                 Text(event.label.capitalized).font(.subheadline.bold()).foregroundStyle(.white)
                                 Text(clock(event.start / 1000 - dayStart))
                                     .font(.caption.monospacedDigit()).foregroundStyle(Theme.dim)
-                                if event.end > event.start {
-                                    let s = Int(round((event.end - event.start) / 1000))
+                                if let end = event.end, end > event.start {
+                                    let s = Int(round((end - event.start) / 1000))
                                     Text(s >= 60 ? "\(s / 60) min \(s % 60) s" : "\(s) s")
                                         .font(.caption.monospacedDigit()).foregroundStyle(Theme.dim)
                                 }

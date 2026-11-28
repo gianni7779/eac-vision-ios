@@ -983,8 +983,8 @@ struct EventsView: View {
 
     /** Durata dell'evento (dall'inizio alla fine), es. "14 s" o "1 min 5 s". nil se ancora in corso. */
     private func eventDuration(_ event: NvrEvent) -> String? {
-        guard event.end > event.start else { return nil }
-        let s = Int(round((event.end - event.start) / 1000))
+        guard let end = event.end, end > event.start else { return nil }
+        let s = Int(round((end - event.start) / 1000))
         return s >= 60 ? "\(s / 60) min \(s % 60) s" : "\(s) s"
     }
 
