@@ -1,9 +1,9 @@
-EAC VISION PER IPHONE - VERSIONE 1.3.0
+EAC VISION PER IPHONE - VERSIONE 1.3.1
 Electronic Ascione Company
 ====================================
 
 INSTALLAZIONE
-  EACVision-1.3.0-unsigned.ipa (anche su GitHub, release "ipa").
+  EACVision-1.3.1-unsigned.ipa (anche su GitHub, release "ipa").
   L'IPA non e firmata: per installarla bisogna firmarla con Xcode,
   AltStore, SideStore o Sideloadly.
 

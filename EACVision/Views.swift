@@ -954,6 +954,9 @@ struct EventsView: View {
                     Text(event.camName).font(.subheadline.bold()).lineLimit(1)
                     Text(Date(timeIntervalSince1970: event.start / 1000).formatted(date: .abbreviated, time: .standard))
                         .font(.caption).foregroundStyle(Theme.dim)
+                    if let dur = eventDuration(event) {
+                        Text(dur).font(.caption.monospacedDigit()).foregroundStyle(Theme.dim)
+                    }
                 }
                 Spacer(minLength: 8)
                 Button {
@@ -976,6 +979,13 @@ struct EventsView: View {
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.line))
         .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    /** Durata dell'evento (dall'inizio alla fine), es. "14 s" o "1 min 5 s". nil se ancora in corso. */
+    private func eventDuration(_ event: NvrEvent) -> String? {
+        guard event.end > event.start else { return nil }
+        let s = Int(round((event.end - event.start) / 1000))
+        return s >= 60 ? "\(s / 60) min \(s % 60) s" : "\(s) s"
     }
 
     private func labelSymbol(_ label: String) -> String {
