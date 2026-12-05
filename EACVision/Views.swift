@@ -208,7 +208,6 @@ private struct CameraTile: View {
     @State private var snapshotTick = 0
     @State private var streamReady = false
     @State private var streamMode = 0
-    @State private var streamAttempt = 0
     @State private var lastProgress = -1.0
     @State private var stalledTicks = 0
 
@@ -245,28 +244,20 @@ private struct CameraTile: View {
         .onDisappear { player.pause(); player.replaceCurrentItem(with: nil) }
         .onChange(of: store.gridAudioCameraId) { _, id in player.isMuted = id != camera.id }
         .onReceive(Timer.publish(every: 3, on: .main, in: .common).autoconnect()) { _ in
+            guard UIApplication.shared.applicationState == .active else { return }
             if !streamReady { snapshotTick += 1 }
-            guard live, streamReady, UIApplication.shared.applicationState == .active else { return }
+            guard live, player.currentItem != nil else { return }
             let position = player.currentTime().seconds
-            if position.isFinite && (lastProgress < 0 || position > lastProgress + 0.1) {
+            if streamReady && position.isFinite && (lastProgress < 0 || abs(position - lastProgress) > 0.1) {
                 lastProgress = position
                 stalledTicks = 0
-            } else {
-                stalledTicks += 1
-                if stalledTicks >= 3 {
-                    streamMode = store.baseURL?.port == 8766 ? 2 : min(2, streamMode + 1)
-                    startStream()
-                }
+                return
             }
-        }
-        .task(id: streamAttempt) {
-            guard live else { return }
-            try? await Task.sleep(for: .seconds(8))
-            guard !Task.isCancelled, !streamReady else { return }
-            if streamMode == 2 { try? await Task.sleep(for: .seconds(8)) }
-            guard !Task.isCancelled, live else { return }
-            streamMode = store.baseURL?.port == 8766 ? 2 : min(2, streamMode + 1)
-            startStream()
+            stalledTicks += 1
+            if stalledTicks >= (streamMode == 2 ? 6 : 3) {
+                streamMode = streamMode == 2 ? 0 : (store.baseURL?.port == 8766 ? 2 : streamMode + 1)
+                startStream()
+            }
         }
     }
 
@@ -296,7 +287,6 @@ private struct CameraTile: View {
         streamReady = false
         lastProgress = -1
         stalledTicks = 0
-        streamAttempt += 1
         player.isMuted = store.gridAudioCameraId != camera.id
         player.replaceCurrentItem(with: AVPlayerItem(url: url))
         player.play()
@@ -316,7 +306,6 @@ struct CameraDetailView: View {
     @State private var controlsVisible = true
     @State private var streamReady = false
     @State private var streamMode = 0
-    @State private var streamAttempt = 0
     @State private var lastProgress = -1.0
     @State private var stalledTicks = 0
     @State private var snapshotTick = 0
@@ -410,32 +399,19 @@ struct CameraDetailView: View {
             if tourCountdown <= 0 { switchCamera(1) }
         }
         .onReceive(Timer.publish(every: 3, on: .main, in: .common).autoconnect()) { _ in
+            guard UIApplication.shared.applicationState == .active else { return }
             if !streamReady { snapshotTick += 1 }
-            guard streamReady, UIApplication.shared.applicationState == .active else { return }
+            guard player.currentItem != nil else { return }
             let position = player.currentTime().seconds
-            if position.isFinite && (lastProgress < 0 || position > lastProgress + 0.1) {
+            if streamReady && position.isFinite && (lastProgress < 0 || abs(position - lastProgress) > 0.1) {
                 lastProgress = position
                 stalledTicks = 0
-            } else {
-                stalledTicks += 1
-                if stalledTicks >= 3 {
-                    streamMode = store.baseURL?.port == 8766 ? 2 : min(2, streamMode + 1)
-                    start()
-                }
+                return
             }
-        }
-        .task(id: streamAttempt) {
-            guard player.currentItem != nil else { return }
-            try? await Task.sleep(for: .seconds(8))
-            guard !Task.isCancelled, !streamReady else { return }
-            if streamMode < 2 {
-                streamMode = store.baseURL?.port == 8766 ? 2 : streamMode + 1
+            stalledTicks += 1
+            if stalledTicks >= (streamMode == 2 ? 6 : 3) {
+                streamMode = streamMode == 2 ? 0 : (store.baseURL?.port == 8766 ? 2 : streamMode + 1)
                 start()
-            } else {
-                streamMessage = "Il live HLS non si apre. Mostro le istantanee; controlla che la camera fornisca H.264/H.265 e aggiorna EAC Vision su HA."
-                controlsVisible = true
-                try? await Task.sleep(for: .seconds(12))
-                if !Task.isCancelled && player.currentItem != nil && !streamReady { start() }
             }
         }
     }
@@ -544,7 +520,6 @@ struct CameraDetailView: View {
         stalledTicks = 0
         streamMessage = streamMode == 1 ? "Provo il profilo ONVIF leggero…" :
                         streamMode == 2 ? "Provo il formato video alternativo…" : ""
-        streamAttempt += 1
         player.replaceCurrentItem(with: AVPlayerItem(url: url))
         player.isMuted = !audioOn
         player.play()
@@ -851,6 +826,18 @@ struct EventsView: View {
     @State private var error = ""
     @State private var filterLabel = ""
     @State private var filterCamera = ""
+    @State private var byDay = false
+    @State private var selectedDate = Date()
+    @State private var loading = false
+    @State private var refreshID = UUID()
+
+    private var selectedDay: String {
+        guard byDay else { return "" }
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "yyyy-MM-dd"
+        return format.string(from: selectedDate)
+    }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -859,8 +846,24 @@ struct EventsView: View {
                 Text(error).foregroundStyle(.orange).font(.footnote)
                     .padding(.horizontal, 14)
             }
+            HStack {
+                Picker("Periodo", selection: $byDay) {
+                    Text("Recenti").tag(false)
+                    Text("Per giorno").tag(true)
+                }
+                .pickerStyle(.segmented)
+                if byDay {
+                    DatePicker("Giorno", selection: $selectedDate, in: ...Date(), displayedComponents: .date)
+                        .labelsHidden()
+                }
+            }
+            .padding(.horizontal, 12)
             filterRow
-            if filtered.isEmpty && error.isEmpty {
+            if loading && events.isEmpty {
+                Spacer()
+                ProgressView("Carico gli eventi…")
+                Spacer()
+            } else if filtered.isEmpty && error.isEmpty {
                 Spacer()
                 ContentUnavailableView(events.isEmpty ? "Nessun evento" : "Nessun risultato",
                                        systemImage: events.isEmpty ? "sparkles" : "line.3.horizontal.decrease.circle",
@@ -884,7 +887,7 @@ struct EventsView: View {
         .navigationTitle("Eventi AI")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
-        .task { await refresh() }
+        .task(id: selectedDay) { await refresh() }
     }
 
     private var header: some View {
@@ -1059,8 +1062,26 @@ struct EventsView: View {
     }
 
     private func refresh() async {
-        do { events = try await store.events(); error = "" }
-        catch { self.error = "Gli eventi AI sono disponibili con EAC Vision AI su mini PC. \(error.localizedDescription)" }
+        let request = UUID()
+        let day = selectedDay
+        refreshID = request
+        loading = true
+        events = []
+        error = ""
+        defer { if refreshID == request { loading = false } }
+        do {
+            let loaded: [NvrEvent]
+            if day.isEmpty {
+                loaded = try await store.events()
+            } else {
+                loaded = try await store.events(on: day)
+            }
+            guard !Task.isCancelled, refreshID == request, selectedDay == day else { return }
+            events = loaded.sorted { $0.start > $1.start }
+        } catch {
+            guard !Task.isCancelled, refreshID == request, selectedDay == day else { return }
+            self.error = "Impossibile caricare gli eventi. \(error.localizedDescription)"
+        }
     }
 }
 

@@ -28,6 +28,7 @@ struct RecordingsView: View {
     @State private var seekingPlayback = false
     @State private var playRequest = UUID()
     @State private var error = ""
+    @State private var hasSegmentAudio: Bool?
     @State private var audioOn = true
     @State private var zoom = 1.0
     @State private var zoomRequest = 0
@@ -54,8 +55,8 @@ struct RecordingsView: View {
                 if !inStack { header }
                 if !error.isEmpty { errorBanner }
                 cameraPicker
-                if camera?.recordedAudio == false {
-                    Label("Questa telecamera non invia audio nel flusso ONVIF. Attiva il microfono e l’audio nel profilo della telecamera.", systemImage: "speaker.slash")
+                if hasSegmentAudio == false {
+                    Label("Questo tratto della registrazione è senza traccia audio.", systemImage: "speaker.slash")
                         .font(.caption).foregroundStyle(.orange)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -750,9 +751,20 @@ struct RecordingsView: View {
         playRequest = request
         player.pause()
         player.currentItem?.cancelPendingSeeks()
-        if activeName != segment.name {
+        if activeName != segment.name || player.currentItem == nil {
             activeName = segment.name
-            player.replaceCurrentItem(with: AVPlayerItem(url: url))
+            let item = AVPlayerItem(url: url)
+            hasSegmentAudio = nil
+            player.replaceCurrentItem(with: item)
+            Task { @MainActor in
+                guard let tracks = try? await item.asset.loadTracks(withMediaType: .audio) else { return }
+                var present = false
+                for track in tracks {
+                    guard let range = try? await track.load(.timeRange) else { return }
+                    if range.duration.seconds > 0 { present = true; break }
+                }
+                if player.currentItem === item { hasSegmentAudio = present }
+            }
         }
         player.isMuted = !audioOn
         playing = false
@@ -785,10 +797,12 @@ struct RecordingsView: View {
 
     private func loadDays() async {
         guard let camera else { return }
+        player.replaceCurrentItem(with: nil)
         let selectedCamera = camera.id
         let requestID = UUID()
         loadRequest = requestID
         loadingSegments = true
+        hasSegmentAudio = nil
         segments = []
         recordingEvents = []
         noiseBins = [:]
@@ -832,6 +846,7 @@ struct RecordingsView: View {
         let requestID = UUID()
         loadRequest = requestID
         loadingSegments = true
+        hasSegmentAudio = nil
         playRequest = UUID()
         player.pause()
         preview.clear()

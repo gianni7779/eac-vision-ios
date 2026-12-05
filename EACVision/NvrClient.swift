@@ -438,6 +438,18 @@ final class NvrStore: ObservableObject {
         try await fetch("/eacnvr/events", query: [URLQueryItem(name: "limit", value: String(limit))])
     }
 
+    func events(on day: String) async throws -> [NvrEvent] {
+        if name == "EAC Vision AI Home Assistant" {
+            return try await fetch("/eacnvr/events", query: [URLQueryItem(name: "day", value: day)])
+        }
+        var result: [NvrEvent] = []
+        for camera in allCameras {
+            try Task.checkCancellation()
+            result += try await events(for: camera, day: day).filter { $0.cam == camera.id }
+        }
+        return result
+    }
+
     func events(for camera: NvrCamera, day: String) async throws -> [NvrEvent] {
         try await fetch("/eacnvr/events", query: [URLQueryItem(name: "cam", value: camera.id),
                                                   URLQueryItem(name: "day", value: day),
