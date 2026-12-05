@@ -5,6 +5,7 @@ struct AISettingsView: View {
     @State private var state: AIState?
     @State private var enabled = true
     @State private var maxCameras = 1
+    @State private var latency = 0
     @State private var busy = false
     @State private var message = ""
 
@@ -18,6 +19,7 @@ struct AISettingsView: View {
                         if let state {
                             Toggle("Attiva rilevamento AI", isOn: $enabled)
                             Stepper("Telecamere analizzate insieme: \(maxCameras)", value: $maxCameras, in: 1...16)
+                            Stepper("Correzione orario camere: \(latency) secondi", value: $latency, in: 0...30)
                             if !state.available {
                                 Text("Modello AI non disponibile sul registratore.").foregroundStyle(.orange)
                             }
@@ -61,6 +63,7 @@ struct AISettingsView: View {
             state = loaded
             enabled = loaded.enabled
             maxCameras = loaded.maxCameras
+            latency = loaded.latency
             message = ""
         } catch {
             message = "Errore: \(error.localizedDescription)"
@@ -71,7 +74,8 @@ struct AISettingsView: View {
         busy = true
         defer { busy = false }
         do {
-            state = try await store.saveAISettings(["enabled": enabled, "max_cameras": maxCameras])
+            state = try await store.saveAISettings(["enabled": enabled, "max_cameras": maxCameras,
+                                                    "latency": latency])
             message = "Impostazioni salvate"
         } catch {
             message = "Errore: \(error.localizedDescription)"

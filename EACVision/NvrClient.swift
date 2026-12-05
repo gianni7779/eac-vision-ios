@@ -92,10 +92,11 @@ struct AIState: Decodable {
     let enabled: Bool
     let available: Bool
     let maxCameras: Int
+    let latency: Int
     let cams: [String: AICameraState]
 
     enum CodingKeys: String, CodingKey {
-        case enabled, available, cams
+        case enabled, available, latency, cams
         case maxCameras = "max_cameras"
     }
 }
