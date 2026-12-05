@@ -78,6 +78,28 @@ struct NotifySettings: Decodable {
     let subscriptions: [String: NotifyChoice]
 }
 
+struct AICameraState: Decodable {
+    let name: String
+    let detect: Bool
+    let sensitivity: Int
+    let labels: [String: Bool]
+    let watching: Bool
+    let error: String
+    let limited: Bool
+}
+
+struct AIState: Decodable {
+    let enabled: Bool
+    let available: Bool
+    let maxCameras: Int
+    let cams: [String: AICameraState]
+
+    enum CodingKeys: String, CodingKey {
+        case enabled, available, cams
+        case maxCameras = "max_cameras"
+    }
+}
+
 struct NvrError: LocalizedError {
     let message: String
     var errorDescription: String? { message }
@@ -286,8 +308,14 @@ final class NvrStore: ObservableObject {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            throw NvrError(message: "Impossibile salvare le notifiche. Aggiorna EAC Vision AI su Home Assistant.")
+        guard let http = response as? HTTPURLResponse else { throw NvrError(message: "Risposta NVR non valida") }
+        if http.statusCode == 403 { throw NvrError(message: "Password delle app errata") }
+        guard http.statusCode == 200 else {
+            if path == "/eacnvr/ai/config" && (http.statusCode == 404 || http.statusCode == 405) {
+                throw NvrError(message: "Aggiorna EAC Vision AI su Home Assistant alla versione 0.1.26 o successiva.")
+            }
+            let detail = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            throw NvrError(message: detail.isEmpty ? "NVR: errore HTTP \(http.statusCode)" : detail)
         }
         return try JSONDecoder().decode(T.self, from: data)
     }
@@ -445,6 +473,12 @@ final class NvrStore: ObservableObject {
     }
 
     func notifySettings() async throws -> NotifySettings { try await fetch("/eacnvr/notify") }
+
+    func aiSettings() async throws -> AIState { try await fetch("/eacnvr/state") }
+
+    func saveAISettings(_ changes: [String: Any]) async throws -> AIState {
+        try await post("/eacnvr/ai/config", body: changes)
+    }
 
     func saveNotify(target: String, enabled: Bool, labels: [String]) async throws -> NotifySettings {
         try await post("/eacnvr/notify", body: ["target": target, "enabled": enabled, "labels": labels])

@@ -208,6 +208,9 @@ private struct CameraTile: View {
     @State private var snapshotTick = 0
     @State private var streamReady = false
     @State private var streamMode = 0
+    @State private var streamAttempt = 0
+    @State private var lastProgress = -1.0
+    @State private var stalledTicks = 0
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -243,12 +246,26 @@ private struct CameraTile: View {
         .onChange(of: store.gridAudioCameraId) { _, id in player.isMuted = id != camera.id }
         .onReceive(Timer.publish(every: 3, on: .main, in: .common).autoconnect()) { _ in
             if !streamReady { snapshotTick += 1 }
+            guard live, streamReady, UIApplication.shared.applicationState == .active else { return }
+            let position = player.currentTime().seconds
+            if position.isFinite && (lastProgress < 0 || position > lastProgress + 0.1) {
+                lastProgress = position
+                stalledTicks = 0
+            } else {
+                stalledTicks += 1
+                if stalledTicks >= 3 {
+                    streamMode = store.baseURL?.port == 8766 ? 2 : min(2, streamMode + 1)
+                    startStream()
+                }
+            }
         }
-        .task(id: streamMode) {
+        .task(id: streamAttempt) {
             guard live else { return }
             try? await Task.sleep(for: .seconds(8))
-            guard !Task.isCancelled, !streamReady, streamMode == 0 else { return }
-            streamMode = 1
+            guard !Task.isCancelled, !streamReady else { return }
+            if streamMode == 2 { try? await Task.sleep(for: .seconds(8)) }
+            guard !Task.isCancelled, live else { return }
+            streamMode = store.baseURL?.port == 8766 ? 2 : min(2, streamMode + 1)
             startStream()
         }
     }
@@ -273,9 +290,13 @@ private struct CameraTile: View {
 
     private func startStream() {
         var query = [URLQueryItem(name: "src", value: camera.id)]
-        if streamMode == 1 { query.append(URLQueryItem(name: "mode", value: "ts")) }
+        if streamMode == 1 { query.append(URLQueryItem(name: "quality", value: "sub")) }
+        if streamMode == 2 { query.append(URLQueryItem(name: "mode", value: "ts")) }
         guard let url = store.endpoint("/eacnvr/hls.m3u8", query: query) else { return }
         streamReady = false
+        lastProgress = -1
+        stalledTicks = 0
+        streamAttempt += 1
         player.isMuted = store.gridAudioCameraId != camera.id
         player.replaceCurrentItem(with: AVPlayerItem(url: url))
         player.play()
@@ -296,6 +317,8 @@ struct CameraDetailView: View {
     @State private var streamReady = false
     @State private var streamMode = 0
     @State private var streamAttempt = 0
+    @State private var lastProgress = -1.0
+    @State private var stalledTicks = 0
     @State private var snapshotTick = 0
     @State private var streamMessage = ""
     @State private var controlError = ""
@@ -338,8 +361,8 @@ struct CameraDetailView: View {
                             .font(.caption).foregroundStyle(.white)
                             .padding(10).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
                             .padding(.top, 8)
-                    } else if streamMode == 1 {
-                        Text("Formato H.264 compatibile attivo; l'audio non è disponibile in questo flusso.")
+                    } else if streamMode > 0 {
+                        Text(streamMode == 1 ? "Profilo ONVIF leggero attivo" : "Formato video alternativo attivo")
                             .font(.caption).foregroundStyle(.white)
                             .padding(10).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
                             .padding(.top, 8)
@@ -388,17 +411,31 @@ struct CameraDetailView: View {
         }
         .onReceive(Timer.publish(every: 3, on: .main, in: .common).autoconnect()) { _ in
             if !streamReady { snapshotTick += 1 }
+            guard streamReady, UIApplication.shared.applicationState == .active else { return }
+            let position = player.currentTime().seconds
+            if position.isFinite && (lastProgress < 0 || position > lastProgress + 0.1) {
+                lastProgress = position
+                stalledTicks = 0
+            } else {
+                stalledTicks += 1
+                if stalledTicks >= 3 {
+                    streamMode = store.baseURL?.port == 8766 ? 2 : min(2, streamMode + 1)
+                    start()
+                }
+            }
         }
         .task(id: streamAttempt) {
             guard player.currentItem != nil else { return }
             try? await Task.sleep(for: .seconds(8))
             guard !Task.isCancelled, !streamReady else { return }
-            if streamMode == 0 {
-                streamMode = 1
+            if streamMode < 2 {
+                streamMode = store.baseURL?.port == 8766 ? 2 : streamMode + 1
                 start()
             } else {
                 streamMessage = "Il live HLS non si apre. Mostro le istantanee; controlla che la camera fornisca H.264/H.265 e aggiorna EAC Vision su HA."
                 controlsVisible = true
+                try? await Task.sleep(for: .seconds(12))
+                if !Task.isCancelled && player.currentItem != nil && !streamReady { start() }
             }
         }
     }
@@ -448,7 +485,6 @@ struct CameraDetailView: View {
             }
             HStack(spacing: 8) {
                 viewerTile(audioOn ? "Audio acceso" : "Audio", symbol: audioOn ? "speaker.wave.2.fill" : "speaker.slash") {
-                    guard streamMode != 1 else { return }
                     audioOn.toggle(); player.isMuted = !audioOn
                 }
                 viewerTile(savingPhoto ? "Foto…" : "Foto", symbol: "camera.fill") {
@@ -500,10 +536,14 @@ struct CameraDetailView: View {
 
     private func start() {
         var query = [URLQueryItem(name: "src", value: activeCamera.id)]
-        if streamMode == 1 { query.append(URLQueryItem(name: "mode", value: "ts")) }
+        if streamMode == 1 { query.append(URLQueryItem(name: "quality", value: "sub")) }
+        if streamMode == 2 { query.append(URLQueryItem(name: "mode", value: "ts")) }
         guard let url = store.endpoint("/eacnvr/hls.m3u8", query: query) else { return }
         streamReady = false
-        streamMessage = streamMode == 1 ? "Provo il formato video alternativo…" : ""
+        lastProgress = -1
+        stalledTicks = 0
+        streamMessage = streamMode == 1 ? "Provo il profilo ONVIF leggero…" :
+                        streamMode == 2 ? "Provo il formato video alternativo…" : ""
         streamAttempt += 1
         player.replaceCurrentItem(with: AVPlayerItem(url: url))
         player.isMuted = !audioOn
@@ -1057,6 +1097,16 @@ struct ConnectionView: View {
                         if !error.isEmpty { Text(error).foregroundStyle(.orange) }
                         if store.connected {
                             Label("Collegato a \(store.name)", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                            if store.baseURL?.port == 8767 {
+                                NavigationLink {
+                                    AISettingsView()
+                                } label: {
+                                    Label("Rilevamento AI", systemImage: "sparkles.rectangle.stack")
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .padding(12).background(Theme.panel2, in: RoundedRectangle(cornerRadius: 10))
+                                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line))
+                                }
+                            }
                             NavigationLink {
                                 NotificationsSettingsView()
                             } label: {

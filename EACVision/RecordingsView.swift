@@ -69,7 +69,7 @@ struct RecordingsView: View {
             .padding(.top, inStack ? 10 : 18)
             .padding(.bottom, 30)
         }
-        .refreshable { await loadDays() }
+        .refreshable { await store.refreshCameras(); await loadDays() }
         .background { Theme.background.ignoresSafeArea() }
         .navigationTitle("Registrazioni")
         .navigationBarTitleDisplayMode(.inline)
@@ -118,7 +118,7 @@ struct RecordingsView: View {
                 Text("Registrazioni").font(.system(size: 27, weight: .bold, design: .rounded))
             }
             Spacer()
-            Button { Task { await loadDays() } } label: {
+            Button { Task { await store.refreshCameras(); await loadDays() } } label: {
                 Image(systemName: "arrow.clockwise")
                     .font(.system(size: 16, weight: .semibold)).foregroundStyle(Theme.accentSoft)
                     .frame(width: 40, height: 40).background(Theme.panel2, in: Circle())

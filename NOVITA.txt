@@ -1,11 +1,19 @@
-EAC VISION PER IPHONE - VERSIONE 1.3.1
+EAC VISION PER IPHONE - VERSIONE 1.3.2
 Electronic Ascione Company
 ====================================
 
 INSTALLAZIONE
-  EACVision-1.3.1-unsigned.ipa (anche su GitHub, release "ipa").
+  EACVision-1.3.2-unsigned.ipa (anche su GitHub, release "ipa").
   L'IPA non e firmata: per installarla bisogna firmarla con Xcode,
   AltStore, SideStore o Sideloadly.
+
+NOVITA 1.3.2
+  - Impostazioni AI sul telefono: attivazione, limite delle telecamere analizzate,
+    categorie e sensibilita per ciascuna telecamera. Richiede EAC Vision AI 0.1.26.
+  - Live: se il flusso HLS si blocca, riprova il profilo ONVIF leggero e poi il
+    formato alternativo. Le istantanee restano visibili durante il collegamento.
+  - Registrazioni: aggiorna anche lo stato audio quando premi Aggiorna o trascini
+    verso il basso. I nuovi file Entrata registrati con audio non mostrano l'avviso.
 
 NOVITA 1.3.1
   - La durata dell'evento e visibile nelle card degli eventi (elenco Eventi
