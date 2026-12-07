@@ -2,6 +2,10 @@
 
 Client iOS per **EAC Vision Home Assistant** e **EAC Vision AI Home Assistant**. Interfaccia rinnovata in stile app moderna: navigazione a schede in basso (Live, Registrazioni, Eventi, Impostazioni), sfondo sfumato blu scuro, pannelli in vetro, chip di comando e feedback aptico. Mostra le camere ONVIF selezionate nella vista, live HLS con audio nella vista singola, registrazioni H24 con anteprima durante lo scorrimento e gli eventi della versione AI.
 
+## Novità 1.3.5
+
+- Colori EAC: stesso blu notte, superfici e azzurro del sito eactechnologies.it e delle altre app EAC Vision.
+
 ## Novità 1.3.4
 
 - In Eventi puoi selezionare un giorno e aprire i rilevamenti di quella data.

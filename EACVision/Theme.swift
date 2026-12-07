@@ -4,14 +4,15 @@ import UIKit
 // Sistema di grafica condiviso da tutte le schermate EAC Vision.
 
 enum Theme {
-    static let accent = Color(red: 34/255, green: 163/255, blue: 227/255)
-    static let accentSoft = Color(red: 96/255, green: 205/255, blue: 255/255)
-    static let bgTop = Color(red: 7/255, green: 14/255, blue: 25/255)
-    static let bgBottom = Color(red: 14/255, green: 33/255, blue: 52/255)
-    static let panel = Color(red: 21/255, green: 38/255, blue: 56/255)
-    static let panel2 = Color(red: 31/255, green: 53/255, blue: 73/255)
-    static let dim = Color(red: 169/255, green: 190/255, blue: 207/255)
-    static let line = Color(red: 95/255, green: 155/255, blue: 190/255).opacity(0.35)
+    // Colori del sito EAC (eactechnologies.it).
+    static let accent = Color(red: 26/255, green: 166/255, blue: 215/255)       // #1AA6D7
+    static let accentSoft = Color(red: 45/255, green: 212/255, blue: 255/255)   // #2DD4FF
+    static let bgTop = Color(red: 5/255, green: 11/255, blue: 20/255)           // #050B14
+    static let bgBottom = Color(red: 11/255, green: 24/255, blue: 40/255)       // #0B1828
+    static let panel = Color(red: 11/255, green: 24/255, blue: 40/255)          // #0B1828
+    static let panel2 = Color(red: 16/255, green: 34/255, blue: 58/255)         // #10223A
+    static let dim = Color(red: 138/255, green: 163/255, blue: 186/255)         // #8AA3BA
+    static let line = Color(red: 42/255, green: 74/255, blue: 106/255).opacity(0.6) // #2A4A6A
 
     static var background: LinearGradient {
         LinearGradient(colors: [bgTop, bgBottom], startPoint: .top, endPoint: .bottom)

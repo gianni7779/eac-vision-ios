@@ -1,11 +1,14 @@
-EAC VISION PER IPHONE - VERSIONE 1.3.4
+EAC VISION PER IPHONE - VERSIONE 1.3.5
 Electronic Ascione Company
 ====================================
 
 INSTALLAZIONE
-  EACVision-1.3.4-unsigned.ipa (anche su GitHub, release "ipa").
+  EACVision-1.3.5-unsigned.ipa (anche su GitHub, release "ipa").
   L'IPA non e firmata: per installarla bisogna firmarla con Xcode,
   AltStore, SideStore o Sideloadly.
+
+NOVITA 1.3.5
+  - Colori EAC: blu notte, superfici e azzurro del sito eactechnologies.it.
 
 NOVITA 1.3.4
   - Eventi per data, ripresa del live dopo un blocco e verifica audio del singolo filmato.
