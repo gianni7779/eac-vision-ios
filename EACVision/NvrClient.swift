@@ -10,6 +10,57 @@ struct NvrCamera: Identifiable, Decodable, Hashable {
     let recordedAudio: Bool?
     let ezPtz: Bool?
     let ezSiren: Bool?
+    let ezLight: Bool?
+    let talk: Bool?
+    let settings: Bool?
+}
+
+/// Tasti rapidi della telecamera (da Home Assistant: EZVIZ / ONVIF).
+struct CamQuick: Decodable, Equatable {
+    var ptz: Bool = false
+    var siren: Bool = false
+    var light: Bool = false
+    var sirenOn: Bool = false
+    var lightOn: Bool = false
+    var talk: Bool = false
+    var ezviz: Bool = false
+
+    init() {}
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        ptz = (try? c.decode(Bool.self, forKey: .ptz)) ?? false
+        siren = (try? c.decode(Bool.self, forKey: .siren)) ?? false
+        light = (try? c.decode(Bool.self, forKey: .light)) ?? false
+        sirenOn = (try? c.decode(Bool.self, forKey: .sirenOn)) ?? false
+        lightOn = (try? c.decode(Bool.self, forKey: .lightOn)) ?? false
+        talk = (try? c.decode(Bool.self, forKey: .talk)) ?? false
+        ezviz = (try? c.decode(Bool.self, forKey: .ezviz)) ?? false
+    }
+    enum CodingKeys: String, CodingKey { case ptz, siren, light, sirenOn, lightOn, talk, ezviz }
+}
+
+/// Una impostazione della telecamera (interruttore, selettore, numero, pulsante...).
+struct CamSetting: Decodable, Identifiable, Hashable {
+    let entity: String
+    let kind: String
+    let name: String
+    let state: String
+    let group: String
+    let category: String
+    let available: Bool
+    let options: [String]?
+    let min: Double?
+    let max: Double?
+    let step: Double?
+    let unit: String?
+    let brightness: Int?
+    let dimmable: Bool?
+    var id: String { entity }
+}
+
+struct CamSettingsResponse: Decodable {
+    let quick: CamQuick
+    let items: [CamSetting]
 }
 
 struct CameraListResponse: Decodable {
@@ -460,18 +511,59 @@ final class NvrStore: ObservableObject {
         endpoint("/eacnvr/event.jpg", query: [URLQueryItem(name: "id", value: event.id)])
     }
 
-    private func control(_ path: String, query: [URLQueryItem]) async throws {
+    @discardableResult
+    private func control(_ path: String, query: [URLQueryItem], method: String = "GET", body: Data? = nil,
+                         contentType: String? = nil, timeout: TimeInterval = 15) async throws -> Data {
         guard let address = url(path, query: query) else { throw NvrError(message: "NVR non configurato") }
         var request = URLRequest(url: address)
-        request.timeoutInterval = 15
-        let (_, response) = try await URLSession.shared.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            throw NvrError(message: "Comando telecamera non riuscito")
+        request.timeoutInterval = timeout
+        request.httpMethod = method
+        if let contentType { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
+        request.httpBody = body
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else { throw NvrError(message: "Comando telecamera non riuscito") }
+        guard http.statusCode == 200 else {
+            let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if http.statusCode == 404 && text.contains("404: Not Found") {
+                throw NvrError(message: "Aggiorna il registratore: questo comando arriva con EAC Vision AI 0.2.6 / EAC Vision 0.5.15")
+            }
+            throw NvrError(message: text.isEmpty ? "Comando telecamera non riuscito" : String(text.prefix(160)))
         }
+        return data
+    }
+
+    /// Tasti rapidi aggiornati (stato faretto e sirena). Nil se il registratore non li supporta.
+    func cameraControls(_ camera: NvrCamera) async -> CamQuick? {
+        guard let data = try? await control("/eacnvr/controls", query: [URLQueryItem(name: "cam", value: camera.id)]) else { return nil }
+        return try? JSONDecoder().decode(CamQuick.self, from: data)
+    }
+
+    func setLight(camera: NvrCamera, on: Bool) async throws {
+        try await control("/eacnvr/light", query: [URLQueryItem(name: "cam", value: camera.id),
+                                                  URLQueryItem(name: "on", value: on ? "1" : "0")])
+    }
+
+    func cameraSettings(_ camera: NvrCamera) async throws -> CamSettingsResponse {
+        let data = try await control("/eacnvr/camsettings", query: [URLQueryItem(name: "cam", value: camera.id)])
+        return try JSONDecoder().decode(CamSettingsResponse.self, from: data)
+    }
+
+    func setCameraSetting(_ camera: NvrCamera, entity: String, value: String) async throws -> CamSettingsResponse {
+        let data = try await control("/eacnvr/camsettings", query: [URLQueryItem(name: "cam", value: camera.id),
+                                                                   URLQueryItem(name: "entity", value: entity),
+                                                                   URLQueryItem(name: "value", value: value)], method: "POST")
+        return try JSONDecoder().decode(CamSettingsResponse.self, from: data)
+    }
+
+    /// Parla: invia alla telecamera il messaggio vocale registrato (AAC .m4a).
+    func talk(camera: NvrCamera, file: URL) async throws {
+        let data = try Data(contentsOf: file)
+        try await control("/eacnvr/talk", query: [URLQueryItem(name: "cam", value: camera.id)], method: "POST",
+                          body: data, contentType: "audio/mp4", timeout: 40)
     }
 
     func ezvizPtz(camera: NvrCamera, direction: String, action: String) async throws {
-        guard camera.ezPtz == true, ["up", "down", "left", "right"].contains(direction),
+        guard ["up", "down", "left", "right"].contains(direction),
               ["start", "stop"].contains(action) else {
             throw NvrError(message: "PTZ EZVIZ non disponibile")
         }
@@ -480,7 +572,6 @@ final class NvrStore: ObservableObject {
     }
 
     func ezvizSiren(camera: NvrCamera, enabled: Bool) async throws {
-        guard camera.ezSiren == true else { throw NvrError(message: "Sirena EZVIZ non disponibile") }
         try await control("/eacnvr/siren", query: [URLQueryItem(name: "cam", value: camera.id),
                                                   URLQueryItem(name: "on", value: enabled ? "1" : "0")])
     }

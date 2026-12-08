@@ -6,13 +6,14 @@
   <key>CFBundleName</key><string>EACVision</string>
   <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.3.5</string>
-  <key>CFBundleVersion</key><string>22</string>
+  <key>CFBundleShortVersionString</key><string>1.4.0</string>
+  <key>CFBundleVersion</key><string>23</string>
   <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>it.eac.vision.live</string><key>CFBundleURLSchemes</key><array><string>eacvision</string></array></dict></array>
   <key>LSRequiresIPhoneOS</key><true/>
   <key>UILaunchScreen</key><dict/>
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>
   <key>NSLocalNetworkUsageDescription</key><string>EAC Vision si collega alle telecamere e al registratore Home Assistant nella tua rete locale.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Serve per il tasto Parla: il messaggio vocale viene riprodotto dalla telecamera.</string>
   <key>NSPhotoLibraryAddUsageDescription</key><string>Permette di salvare le foto delle telecamere nella Libreria foto.</string>
   <key>UIRequiredDeviceCapabilities</key><array><string>arm64</string></array>
 </dict></plist>

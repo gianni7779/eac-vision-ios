@@ -319,6 +319,12 @@ struct CameraDetailView: View {
     @State private var savingPhoto = false
     @State private var photoMessage = ""
     @State private var shareItem: ShareItem?
+    @State private var quick: CamQuick?
+    @State private var showCamSettings = false
+    @State private var talking = false
+    @State private var sendingTalk = false
+    @State private var lightBusy = false
+    @StateObject private var talkRecorder = TalkRecorder()
 
     init(camera: NvrCamera, startTour: Bool = false) {
         self.camera = camera
@@ -327,6 +333,11 @@ struct CameraDetailView: View {
     }
 
     private var activeCamera: NvrCamera { store.cameras.first(where: { $0.id == activeId }) ?? camera }
+    private var canPtz: Bool { quick?.ptz ?? (activeCamera.ezPtz == true) }
+    private var canSiren: Bool { quick?.siren ?? (activeCamera.ezSiren == true) }
+    private var canLight: Bool { quick?.light ?? (activeCamera.ezLight == true) }
+    private var canTalk: Bool { quick?.talk ?? (activeCamera.talk == true) }
+    private var canSettings: Bool { quick != nil || activeCamera.settings == true }
 
     var body: some View {
         ZStack {
@@ -367,9 +378,15 @@ struct CameraDetailView: View {
                 .padding(10)
             }
         }
-        .confirmationDialog("Sirena EZVIZ", isPresented: $showSiren) {
-            Button("Attiva la sirena", role: .destructive) { setSiren(true) }
-            Button("Spegni la sirena") { setSiren(false) }
+        .confirmationDialog("Allarme · \(activeCamera.name)", isPresented: $showSiren, titleVisibility: .visible) {
+            Button("Fai suonare l'allarme", role: .destructive) { setSiren(true) }
+            Button("Spegni l'allarme") { setSiren(false) }
+        } message: {
+            Text("La sirena della telecamera suona davvero, poi si spegne da sola.")
+        }
+        .sheet(isPresented: $showCamSettings) {
+            CameraSettingsView(camera: activeCamera) { quick = $0 }
+                .environmentObject(store)
         }
         .sheet(item: $shareItem) { item in
             ShareSheet(items: [item.image])
@@ -380,6 +397,7 @@ struct CameraDetailView: View {
             tourCountdown = tourSeconds
             if touring { controlsVisible = false }
             start()
+            loadQuick()
         }
         .onDisappear { touring = false; player.pause(); player.replaceCurrentItem(with: nil) }
         .onChange(of: activeId) { _, _ in
@@ -392,6 +410,7 @@ struct CameraDetailView: View {
             showPtzPanel = false
             tourCountdown = tourSeconds
             start()
+            loadQuick()
         }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
             guard touring, !controlsVisible, zoom <= 1, store.cameras.count > 1 else { return }
@@ -442,7 +461,7 @@ struct CameraDetailView: View {
 
     private var controlsPanel: some View {
         VStack(spacing: 9) {
-            if showPtzPanel && activeCamera.ezPtz == true {
+            if showPtzPanel && canPtz {
                 VStack(spacing: 6) {
                     Text("Muovi la telecamera").font(.caption.bold()).foregroundStyle(Theme.dim)
                     ptzButton("Su", symbol: "arrow.up", direction: "up")
@@ -458,6 +477,26 @@ struct CameraDetailView: View {
             if zoom > 1.05 {
                 Text("Zoom \(zoom.formatted(.number.precision(.fractionLength(1))))× · trascina per esplorare · doppio tocco per adattare")
                     .font(.caption2).foregroundStyle(Theme.dim).frame(maxWidth: .infinity)
+            }
+            if canSiren || canLight || canTalk || canSettings {
+                HStack(spacing: 8) {
+                    if canSiren {
+                        viewerTile(quick?.sirenOn == true ? "Allarme attivo" : "Allarme", symbol: "alarm.fill",
+                                   active: quick?.sirenOn == true, activeColor: .red) { showSiren = true }
+                    }
+                    if canLight {
+                        viewerTile(lightBusy ? "Faretto…" : (quick?.lightOn == true ? "Faretto acceso" : "Faretto"),
+                                   symbol: quick?.lightOn == true ? "flashlight.on.fill" : "flashlight.off.fill",
+                                   active: quick?.lightOn == true, activeColor: .orange) { toggleLight() }
+                    }
+                    if canTalk {
+                        TalkHoldTile(title: talking ? "Rilascia per inviare" : (sendingTalk ? "Invio…" : "Parla (tieni premuto)"),
+                                     active: talking, onStart: { talkStart() }, onStop: { talkStop() })
+                    }
+                    if canSettings {
+                        viewerTile("Impostazioni", symbol: "slider.horizontal.3") { showCamSettings = true }
+                    }
+                }
             }
             HStack(spacing: 8) {
                 viewerTile(audioOn ? "Audio acceso" : "Audio", symbol: audioOn ? "speaker.wave.2.fill" : "speaker.slash") {
@@ -484,7 +523,7 @@ struct CameraDetailView: View {
                     viewerTile("Precedente", symbol: "chevron.left") { switchCamera(-1) }
                     viewerTile("Successiva", symbol: "chevron.right") { switchCamera(1) }
                 }
-                if activeCamera.ezPtz == true {
+                if canPtz {
                     viewerTile("PTZ", symbol: "arrow.up.left.and.arrow.down.right", active: showPtzPanel) {
                         showPtzPanel.toggle()
                     }
@@ -499,8 +538,8 @@ struct CameraDetailView: View {
                     }
                     Button("Ricollega il video", systemImage: "arrow.clockwise") { streamMode = 0; start() }
                     Button("Adatta il video", systemImage: "arrow.down.right.and.arrow.up.left") { zoom = 1; zoomRequest += 1 }
-                    if activeCamera.ezSiren == true {
-                        Button("Sirena EZVIZ", systemImage: "alarm") { showSiren = true }
+                    if canSettings {
+                        Button("Impostazioni della telecamera", systemImage: "slider.horizontal.3") { showCamSettings = true }
                     }
                 } label: { viewerTileLabel("Altro", symbol: "ellipsis.circle") }
             }
@@ -525,7 +564,7 @@ struct CameraDetailView: View {
         player.play()
     }
 
-    private func viewerTileLabel(_ title: String, symbol: String, active: Bool = false) -> some View {
+    private func viewerTileLabel(_ title: String, symbol: String, active: Bool = false, activeColor: Color = Theme.accent) -> some View {
         VStack(spacing: 6) {
             Image(systemName: symbol).font(.system(size: 20, weight: .semibold))
             Text(title).font(.system(size: title == "Registrazioni" ? 10 : 11, weight: .semibold))
@@ -533,17 +572,17 @@ struct CameraDetailView: View {
         }
         .foregroundStyle(active ? .white : Theme.dim)
         .frame(maxWidth: .infinity, minHeight: 54)
-        .background(active ? Theme.accent.opacity(0.28) : Theme.panel2, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(active ? Theme.accent : Theme.line))
+        .background(active ? activeColor.opacity(0.28) : Theme.panel2, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(active ? activeColor : Theme.line))
         .contentShape(RoundedRectangle(cornerRadius: 12))
     }
 
-    private func viewerTile(_ title: String, symbol: String, active: Bool = false,
+    private func viewerTile(_ title: String, symbol: String, active: Bool = false, activeColor: Color = Theme.accent,
                             action: @escaping () -> Void) -> some View {
         Button {
             Haptics.tap()
             action()
-        } label: { viewerTileLabel(title, symbol: symbol, active: active) }
+        } label: { viewerTileLabel(title, symbol: symbol, active: active, activeColor: activeColor) }
             .buttonStyle(PressableButtonStyle())
             .accessibilityLabel(title)
     }
@@ -568,9 +607,76 @@ struct CameraDetailView: View {
     }
 
     private func setSiren(_ enabled: Bool) {
+        let selected = activeCamera
         Task {
-            do { try await store.ezvizSiren(camera: activeCamera, enabled: enabled); controlError = "" }
-            catch { controlError = error.localizedDescription }
+            do {
+                try await store.ezvizSiren(camera: selected, enabled: enabled)
+                quick?.sirenOn = enabled
+                showMessage(enabled ? "Allarme attivato" : "Allarme spento")
+                Haptics.success()
+            } catch { showMessage(error.localizedDescription); Haptics.warning() }
+        }
+    }
+
+    private func showMessage(_ text: String) {
+        photoMessage = text
+        clearPhotoMessageAfterDelay()
+    }
+
+    private func loadQuick() {
+        let selected = activeCamera
+        quick = nil
+        Task {
+            let q = await store.cameraControls(selected)
+            if selected.id == activeId { quick = q }
+        }
+    }
+
+    private func toggleLight() {
+        guard !lightBusy else { return }
+        let selected = activeCamera
+        let on = !(quick?.lightOn ?? false)
+        lightBusy = true
+        Task {
+            do {
+                try await store.setLight(camera: selected, on: on)
+                var q = quick ?? CamQuick()
+                q.light = true; q.lightOn = on
+                quick = q
+                showMessage(on ? "Faretto acceso" : "Faretto spento")
+                Haptics.success()
+                if let fresh = await store.cameraControls(selected), selected.id == activeId { quick = fresh }
+            } catch { showMessage(error.localizedDescription); Haptics.warning() }
+            lightBusy = false
+        }
+    }
+
+    private func talkStart() {
+        guard !sendingTalk else { return }
+        talkRecorder.start { ok in
+            if ok {
+                talking = true
+                player.isMuted = true
+                photoMessage = "Parla ora… rilascia per inviare"
+                Haptics.tap()
+            } else {
+                showMessage("Per parlare consenti l'uso del microfono in Impostazioni > EAC Vision")
+            }
+        }
+    }
+
+    private func talkStop() {
+        guard talking else { talkRecorder.cancel(); return }
+        talking = false
+        player.isMuted = !audioOn
+        guard let file = talkRecorder.stop() else { showMessage("Tieni premuto Parla mentre parli"); return }
+        let selected = activeCamera
+        sendingTalk = true
+        photoMessage = "Invio il messaggio alla telecamera…"
+        Task {
+            do { try await store.talk(camera: selected, file: file); showMessage("Messaggio riprodotto dalla telecamera"); Haptics.success() }
+            catch { showMessage(error.localizedDescription); Haptics.warning() }
+            sendingTalk = false
         }
     }
 
@@ -637,6 +743,34 @@ struct CameraDetailView: View {
         guard store.cameras.count > 1, let index = store.cameras.firstIndex(where: { $0.id == activeId }) else { return }
         activeId = store.cameras[(index + step + store.cameras.count) % store.cameras.count].id
         tourCountdown = tourSeconds
+    }
+}
+
+/// Tasto "Parla": registra finché lo tieni premuto, al rilascio invia.
+private struct TalkHoldTile: View {
+    let title: String
+    let active: Bool
+    let onStart: () -> Void
+    let onStop: () -> Void
+    @State private var pressing = false
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: "mic.fill").font(.system(size: 20, weight: .semibold))
+            Text(title).font(.system(size: 10, weight: .semibold)).lineLimit(2).minimumScaleFactor(0.8)
+                .multilineTextAlignment(.center)
+        }
+        .foregroundStyle(active ? .white : Theme.dim)
+        .frame(maxWidth: .infinity, minHeight: 54)
+        .background(active ? Color.green.opacity(0.35) : Theme.panel2, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(active ? Color.green : Theme.line))
+        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .gesture(DragGesture(minimumDistance: 0)
+            .onChanged { _ in if !pressing { pressing = true; onStart() } }
+            .onEnded { _ in if pressing { pressing = false; onStop() } })
+        .onDisappear { if pressing { pressing = false; onStop() } }
+        .accessibilityLabel("Parla")
+        .accessibilityAddTraits(.isButton)
     }
 }
 
