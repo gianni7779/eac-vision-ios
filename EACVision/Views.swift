@@ -160,15 +160,17 @@ struct CamerasView: View {
                     } label: {
                         Chip(title: store.viewName, symbol: "square.grid.2x2")
                     }
-                    Menu {
-                        ForEach(1...3, id: \.self) { cols in
-                            Button(cols == 1 ? "Una camera grande" : "\(cols) colonne",
-                                   systemImage: cols == 1 ? "rectangle" : (cols == 2 ? "square.grid.2x2" : "square.grid.3x3")) {
-                                gridCols = cols
+                    if store.layoutName != "1+6" {
+                        Menu {
+                            ForEach(1...3, id: \.self) { cols in
+                                Button(cols == 1 ? "Una camera grande" : "\(cols) colonne",
+                                       systemImage: cols == 1 ? "rectangle" : (cols == 2 ? "square.grid.2x2" : "square.grid.3x3")) {
+                                    gridCols = cols
+                                }
                             }
+                        } label: {
+                            Chip(title: "Griglia \(gridCols)", symbol: "slider.horizontal.3")
                         }
-                    } label: {
-                        Chip(title: "Griglia \(gridCols)", symbol: "slider.horizontal.3")
                     }
                     Button {
                         reordering.toggle()
