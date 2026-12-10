@@ -32,30 +32,33 @@ struct CamerasView: View {
                         Text(moveSource == nil ? "Tocca la telecamera da spostare" : "Tocca la nuova posizione")
                             .font(.footnote).foregroundStyle(Theme.accent).padding(.vertical, 8)
                     }
-                    LazyVGrid(columns: gridColumns, spacing: 8) {
-                        ForEach(store.cameras) { camera in
-                            Button {
-                                Haptics.tap()
-                                if reordering {
-                                    if let source = moveSource {
-                                        store.swapGridCameras(source, camera.id)
-                                        moveSource = nil
-                                    } else { moveSource = camera.id }
-                                } else {
-                                    tourRequested = false
-                                    openedCamera = camera
+                    Group {
+                    if store.layoutName == "1+6" && store.cameras.count == 7 {
+                        GeometryReader { geometry in
+                            let small = (geometry.size.width - 16) / 3
+                            let rightHeight = small * 9 / 16 * 4 + 24
+                            VStack(spacing: 8) {
+                                HStack(alignment: .top, spacing: 8) {
+                                    cameraButton(store.cameras[0])
+                                        .frame(width: small * 2 + 8, height: rightHeight)
+                                    VStack(spacing: 8) {
+                                        ForEach(store.cameras[1..<5]) { camera in
+                                            cameraButton(camera).frame(width: small)
+                                        }
+                                    }
                                 }
-                            } label: {
-                                CameraTile(camera: camera, live: (store.cameras.firstIndex(of: camera) ?? 0) < 4 || store.gridAudioCameraId == camera.id,
-                                           showName: showCameraNames)
-                                    .overlay(RoundedRectangle(cornerRadius: 14)
-                                        .stroke(moveSource == camera.id ? Theme.accent : .clear, lineWidth: 3))
+                                HStack(spacing: 8) {
+                                    cameraButton(store.cameras[5])
+                                    cameraButton(store.cameras[6])
+                                }
                             }
-                            .buttonStyle(PressableButtonStyle())
-                            .highPriorityGesture(LongPressGesture(minimumDuration: 0.55).onEnded { _ in
-                                if !reordering { store.toggleGridAudio(camera.id); Haptics.success() }
-                            })
                         }
+                        .frame(height: UIScreen.main.bounds.width * 1.1)
+                    } else {
+                        LazyVGrid(columns: gridColumns, spacing: 8) {
+                            ForEach(store.cameras) { camera in cameraButton(camera) }
+                        }
+                    }
                     }
                     .padding(10)
                 }
@@ -96,6 +99,31 @@ struct CamerasView: View {
     private var gridColumns: [GridItem] {
         let count = max(1, min(gridCols, max(1, store.cameras.count)))
         return Array(repeating: GridItem(.flexible(), spacing: 8), count: count)
+    }
+
+    private func cameraButton(_ camera: NvrCamera) -> some View {
+        Button {
+            Haptics.tap()
+            if reordering {
+                if let source = moveSource {
+                    store.swapGridCameras(source, camera.id)
+                    moveSource = nil
+                } else { moveSource = camera.id }
+            } else {
+                tourRequested = false
+                openedCamera = camera
+            }
+        } label: {
+            CameraTile(camera: camera,
+                       live: (store.cameras.firstIndex(of: camera) ?? 0) < 4 || store.gridAudioCameraId == camera.id,
+                       showName: showCameraNames)
+                .overlay(RoundedRectangle(cornerRadius: 14)
+                    .stroke(moveSource == camera.id ? Theme.accent : .clear, lineWidth: 3))
+        }
+        .buttonStyle(PressableButtonStyle())
+        .highPriorityGesture(LongPressGesture(minimumDuration: 0.55).onEnded { _ in
+            if !reordering { store.toggleGridAudio(camera.id); Haptics.success() }
+        })
     }
 
     private var header: some View {

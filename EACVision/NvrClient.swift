@@ -374,10 +374,11 @@ final class NvrStore: ObservableObject {
 
     private func selectView(_ cameras: [NvrCamera], from views: [NvrView]) -> [NvrCamera] {
         availableViews = views
-        guard let view = views.first(where: { $0.id == selectedViewId }) ?? views.first else { return cameras }
+        let preferred = selectedViewId == "principale" && views.first?.layout == "L7" ? views.first : views.first(where: { $0.id == selectedViewId })
+        guard let view = preferred ?? views.first else { return cameras }
         selectedViewId = view.id
         viewName = view.name
-        layoutName = view.layout == "L16" ? "16 riquadri" : view.layout == "L9" ? "9 riquadri" : "4 riquadri"
+        layoutName = view.layout == "L7" ? "1+6" : view.layout == "L16" ? "16 riquadri" : view.layout == "L9" ? "9 riquadri" : "4 riquadri"
         let byId = Dictionary(uniqueKeysWithValues: cameras.map { ($0.id, $0) })
         let visible = view.slots.compactMap { byId[$0] }
         let saved = UserDefaults.standard.stringArray(forKey: "nvr-grid-order-\(view.id)") ?? []
