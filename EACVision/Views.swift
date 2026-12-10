@@ -240,14 +240,19 @@ private struct CameraTile: View {
     @State private var streamMode = 0
     @State private var lastProgress = -1.0
     @State private var stalledTicks = 0
+    private var offline: Bool { camera.recorded == true && camera.recording == false }
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             Color.black
-            CameraSnapshot(camera: camera, tick: snapshotTick).allowsHitTesting(false)
-            if live {
+            if !offline { CameraSnapshot(camera: camera, tick: snapshotTick).allowsHitTesting(false) }
+            if live && !offline {
                 PlayerSurface(player: player, onReady: { streamReady = $0 })
                     .opacity(streamReady ? 1 : 0.01).allowsHitTesting(false)
+            }
+            if offline {
+                Text("Telecamera offline").font(.caption.bold()).foregroundStyle(.white.opacity(0.8))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             if showName {
                 LinearGradient(colors: [.clear, .black.opacity(0.82)], startPoint: .center, endPoint: .bottom)
@@ -266,10 +271,14 @@ private struct CameraTile: View {
         .aspectRatio(16/9, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line))
-        .onAppear { if live { startStream() } }
+        .onAppear { if live && !offline { startStream() } }
         .onChange(of: live) { _, enabled in
-            if enabled { startStream() }
+            if enabled && !offline { startStream() }
             else { player.pause(); player.replaceCurrentItem(with: nil); streamReady = false }
+        }
+        .onChange(of: offline) { _, isOffline in
+            if isOffline { player.pause(); player.replaceCurrentItem(with: nil); streamReady = false }
+            else if live { startStream() }
         }
         .onDisappear { player.pause(); player.replaceCurrentItem(with: nil) }
         .onChange(of: store.gridAudioCameraId) { _, id in player.isMuted = id != camera.id }
@@ -301,7 +310,7 @@ private struct CameraTile: View {
             if recordingBadge {
                 Circle().fill(.white).frame(width: 4, height: 4)
             }
-            Text(recordingBadge ? "REC" : (live && streamReady ? "LIVE" : "SNAP"))
+            Text(offline ? "OFFLINE" : (recordingBadge ? "REC" : (live && streamReady ? "LIVE" : "SNAP")))
         }
         .font(.system(size: 9, weight: .bold))
         .foregroundStyle(.white)
@@ -310,6 +319,7 @@ private struct CameraTile: View {
     }
 
     private func startStream() {
+        guard !offline else { return }
         var query = [URLQueryItem(name: "src", value: camera.id)]
         if streamMode == 1 { query.append(URLQueryItem(name: "quality", value: "sub")) }
         if streamMode == 2 { query.append(URLQueryItem(name: "mode", value: "ts")) }
@@ -334,6 +344,7 @@ struct CameraDetailView: View {
     @State private var player = AVPlayer()
     @State private var audioOn = false
     @State private var controlsVisible = true
+    @State private var controlsHideTask: Task<Void, Never>?
     @State private var streamReady = false
     @State private var streamMode = 0
     @State private var lastProgress = -1.0
@@ -368,25 +379,48 @@ struct CameraDetailView: View {
     private var canLight: Bool { quick?.light ?? (activeCamera.ezLight == true) }
     private var canTalk: Bool { quick?.talk ?? (activeCamera.talk == true) }
     private var canSettings: Bool { quick != nil || activeCamera.settings == true }
+    private var offline: Bool { activeCamera.recorded == true && activeCamera.recording == false }
+
+    private func scheduleControlsHide() {
+        controlsHideTask?.cancel()
+        guard controlsVisible else { return }
+        controlsHideTask = Task {
+            try? await Task.sleep(nanoseconds: showPtzPanel ? 12_000_000_000 : 5_000_000_000)
+            if !Task.isCancelled { withAnimation { controlsVisible = false } }
+        }
+    }
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            CameraSnapshot(camera: activeCamera, tick: snapshotTick)
-                .aspectRatio(16/9, contentMode: .fit)
-            ZoomablePlayerSurface(player: player, onReady: { ready in
+            if !offline {
+                CameraSnapshot(camera: activeCamera, tick: snapshotTick)
+                    .aspectRatio(16/9, contentMode: .fit)
+            }
+            if offline {
+                Text("Telecamera offline").font(.headline).foregroundStyle(.white.opacity(0.8))
+                Color.clear.contentShape(Rectangle()).onTapGesture {
+                    withAnimation { controlsVisible.toggle() }
+                    scheduleControlsHide()
+                }
+            }
+            if !offline { ZoomablePlayerSurface(player: player, onReady: { ready in
                 streamReady = ready
                 if ready { streamMessage = "" }
-            }, onTap: { withAnimation { controlsVisible.toggle() } },
+            }, onTap: {
+                withAnimation { controlsVisible.toggle() }
+                scheduleControlsHide()
+            },
                onSwipe: { step in switchCamera(step) },
                onZoom: { value in zoom = Double(value) },
                zoomRequest: zoomRequest, requestedZoom: CGFloat(zoom))
                 .aspectRatio(16/9, contentMode: .fit)
                 .opacity(streamReady ? 1 : 0.01)
+            }
             if controlsVisible {
                 VStack {
                     topBar
-                    if !streamReady {
+                    if !streamReady && !offline {
                         Text(streamMessage.isEmpty ? "Collegamento al live… Anteprima disponibile." : streamMessage)
                             .font(.caption).foregroundStyle(.white)
                             .padding(10).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
@@ -428,8 +462,9 @@ struct CameraDetailView: View {
             if touring { controlsVisible = false }
             start()
             loadQuick()
+            scheduleControlsHide()
         }
-        .onDisappear { touring = false; player.pause(); player.replaceCurrentItem(with: nil) }
+        .onDisappear { touring = false; controlsHideTask?.cancel(); player.pause(); player.replaceCurrentItem(with: nil) }
         .onChange(of: activeId) { _, _ in
             zoom = 1
             zoomRequest += 1
@@ -441,7 +476,9 @@ struct CameraDetailView: View {
             tourCountdown = tourSeconds
             start()
             loadQuick()
+            scheduleControlsHide()
         }
+        .onChange(of: showPtzPanel) { _, _ in scheduleControlsHide() }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
             guard touring, !controlsVisible, zoom <= 1, store.cameras.count > 1 else { return }
             tourCountdown -= 1
@@ -502,7 +539,7 @@ struct CameraDetailView: View {
                     }
                     if !controlError.isEmpty { Text(controlError).font(.caption).foregroundStyle(.orange) }
                 }.frame(maxWidth: .infinity).padding(9)
-                    .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 12))
+                    .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 12))
             }
             if zoom > 1.05 {
                 Text("Zoom \(zoom.formatted(.number.precision(.fractionLength(1))))× · trascina per esplorare · doppio tocco per adattare")
@@ -575,11 +612,18 @@ struct CameraDetailView: View {
             }
         }
         .padding(10)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .background(Color.black.opacity(0.20), in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.line))
     }
 
     private func start() {
+        guard !offline else {
+            player.pause()
+            player.replaceCurrentItem(with: nil)
+            streamReady = false
+            streamMessage = "Telecamera offline"
+            return
+        }
         var query = [URLQueryItem(name: "src", value: activeCamera.id)]
         if streamMode == 1 { query.append(URLQueryItem(name: "quality", value: "sub")) }
         if streamMode == 2 { query.append(URLQueryItem(name: "mode", value: "ts")) }
@@ -602,7 +646,7 @@ struct CameraDetailView: View {
         }
         .foregroundStyle(active ? .white : Theme.dim)
         .frame(maxWidth: .infinity, minHeight: 54)
-        .background(active ? activeColor.opacity(0.28) : Theme.panel2, in: RoundedRectangle(cornerRadius: 12))
+        .background(active ? activeColor.opacity(0.28) : Color.black.opacity(0.30), in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(active ? activeColor : Theme.line))
         .contentShape(RoundedRectangle(cornerRadius: 12))
     }
@@ -816,7 +860,7 @@ private struct PtzPressButton: View {
             .font(.system(size: 20, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: 54, height: 48)
-            .background(pressing ? Theme.accent.opacity(0.7) : Theme.panel, in: RoundedRectangle(cornerRadius: 12))
+            .background(pressing ? Theme.accent.opacity(0.7) : Color.black.opacity(0.34), in: RoundedRectangle(cornerRadius: 12))
             .contentShape(RoundedRectangle(cornerRadius: 12))
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { _ in if !pressing { pressing = true; onStart() } }
