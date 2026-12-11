@@ -77,7 +77,7 @@ struct DetectionBanner: View {
             HStack(spacing: 12) {
                 AsyncImage(url: store.eventImage(event)) { phase in
                     if let image = phase.image {
-                        image.resizable().scaledToFill()
+                        image.resizable().scaledToFit()
                     } else {
                         ZStack {
                             Rectangle().fill(Color.black)

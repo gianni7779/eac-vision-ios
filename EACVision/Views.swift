@@ -107,11 +107,10 @@ struct CamerasView: View {
         return Array(repeating: GridItem(.flexible(), spacing: 8), count: count)
     }
 
-    /// Le prime quattro telecamere collegate della vista sono dal vivo nella griglia: una staccata non occupa il posto.
+    /// La vista Live mantiene tutte le telecamere dal vivo; la foto resta solo
+    /// come anteprima durante il collegamento del singolo player.
     private func isLive(_ camera: NvrCamera) -> Bool {
-        if store.gridAudioCameraId == camera.id { return true }
-        let connected = store.cameras.filter { !$0.declaredOffline && !$0.looksOffline }
-        return (connected.firstIndex(of: camera) ?? connected.count) < 4
+        true
     }
 
     private func cameraButton(_ camera: NvrCamera) -> some View {

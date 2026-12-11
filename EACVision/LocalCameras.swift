@@ -75,7 +75,7 @@ struct LocalCamerasView: View {
                                     } else { moveSource = camera.id }
                                 } else { opened = camera }
                             } label: {
-                                LocalCameraTile(camera: camera, live: (cameras.firstIndex(of: camera) ?? 0) < 4 || audioCameraId == camera.id,
+                                LocalCameraTile(camera: camera, live: true,
                                                 audioActive: audioCameraId == camera.id, showName: showNames)
                                     .overlay(RoundedRectangle(cornerRadius: 14)
                                         .stroke(moveSource == camera.id ? Theme.accent : .clear, lineWidth: 3))
