@@ -1,11 +1,23 @@
-EAC VISION PER IPHONE - VERSIONE 1.4.0
+EAC VISION PER IPHONE - VERSIONE 1.4.1
 Electronic Ascione Company
 ====================================
 
 INSTALLAZIONE
-  EACVision-1.4.0-unsigned.ipa (anche su GitHub, release "ipa").
+  EACVision-1.4.1-unsigned.ipa (anche su GitHub, release "ipa").
   L'IPA non e firmata: per installarla bisogna firmarla con Xcode,
   AltStore, SideStore o Sideloadly.
+
+NOVITA 1.4.1
+  - Telecamera staccata (spenta o senza rete): nella griglia e nella vista singola compare
+    solo "Telecamera offline", senza errori tecnici. Le altre telecamere continuano, nella
+    griglia il posto di video va a una collegata e la ronda la salta. Quando torna si
+    ricollega da sola. Con EAC Vision AI 0.2.14 il registratore dice lui quali sono staccate;
+    con le versioni precedenti l'app lo capisce da sola dal live.
+  - La griglia si aggiorna da sola ogni 30 secondi (telecamere staccate o tornate).
+  - Vista singola: i comandi spariscono da soli dopo 5 secondi, in orizzontale e in verticale
+    (un tocco li fa riapparire). Con il PTZ aperto restano sul video, trasparenti: solo il
+    pad e il pulsante "Fine PTZ", finché non lo chiudi.
+  - Vista 1 + 6: una telecamera grande a sinistra e le altre a destra, come su PC e TV.
 
 NOVITA 1.4.0
   - Vista telecamera: tasti Allarme (sirena), Faretto e Parla (tieni premuto e parla,

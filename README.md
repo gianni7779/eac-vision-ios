@@ -2,6 +2,14 @@
 
 Client iOS per **EAC Vision Home Assistant** e **EAC Vision AI Home Assistant**. Interfaccia rinnovata in stile app moderna: navigazione a schede in basso (Live, Registrazioni, Eventi, Impostazioni), sfondo sfumato blu scuro, pannelli in vetro, chip di comando e feedback aptico. Mostra le camere ONVIF selezionate nella vista, live HLS con audio nella vista singola, registrazioni H24 con anteprima durante lo scorrimento e gli eventi della versione AI.
 
+## Novità 1.4.1
+
+- Telecamera staccata (spenta o senza rete): nella griglia e nella vista singola compare solo "Telecamera offline", senza errori tecnici; le altre telecamere continuano, il posto di video nella griglia va a una collegata e la ronda la salta. Quando torna si ricollega da sola. Con EAC Vision AI 0.2.14 il registratore dice lui quali sono staccate; con le versioni precedenti l'app lo capisce dal live (il registratore risponde con una scaletta vuota).
+- La griglia si aggiorna da sola ogni 30 secondi.
+- Vista singola: i comandi spariscono da soli dopo 5 secondi, in orizzontale e in verticale (un tocco li fa riapparire); con il PTZ aperto restano sul video, trasparenti, solo il pad e il pulsante "Fine PTZ".
+- Vista 1 + 6 con una telecamera grande a sinistra e le altre a destra, come su PC e TV.
+- Tasti Allarme, Faretto, Parla e impostazioni di ogni telecamera da Home Assistant (1.4.0).
+
 ## Novità 1.3.5
 
 - Colori EAC: stesso blu notte, superfici e azzurro del sito eactechnologies.it e delle altre app EAC Vision.

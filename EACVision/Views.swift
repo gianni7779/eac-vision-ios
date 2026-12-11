@@ -68,6 +68,11 @@ struct CamerasView: View {
         .background { Theme.background.ignoresSafeArea() }
         .toolbar(.hidden, for: .navigationBar)
         .onAppear { openPendingLive(); startAutomaticTour() }
+        // telecamere e vista si riprendono ogni mezzo minuto: una telecamera staccata o tornata cambia da sola
+        .onReceive(Timer.publish(every: 30, on: .main, in: .common).autoconnect()) { _ in
+            guard UIApplication.shared.applicationState == .active else { return }
+            Task { await store.refreshCameras() }
+        }
         .onChange(of: store.cameras) { _, _ in openPendingLive(); startAutomaticTour() }
         .onChange(of: store.allCameras) { _, _ in openPendingLive() }
         .onChange(of: store.pendingLiveCamera) { _, _ in openPendingLive() }
@@ -85,7 +90,8 @@ struct CamerasView: View {
         guard startTourOnOpen, !autoTourStarted, store.cameras.count > 1 else { return }
         autoTourStarted = true
         tourRequested = true
-        openedCamera = store.cameras.first
+        // la ronda parte da una telecamera collegata
+        openedCamera = store.cameras.first(where: { !$0.declaredOffline && !$0.looksOffline }) ?? store.cameras.first
     }
 
     private func openPendingLive() {
@@ -101,6 +107,13 @@ struct CamerasView: View {
         return Array(repeating: GridItem(.flexible(), spacing: 8), count: count)
     }
 
+    /// Le prime quattro telecamere collegate della vista sono dal vivo nella griglia: una staccata non occupa il posto.
+    private func isLive(_ camera: NvrCamera) -> Bool {
+        if store.gridAudioCameraId == camera.id { return true }
+        let connected = store.cameras.filter { !$0.declaredOffline && !$0.looksOffline }
+        return (connected.firstIndex(of: camera) ?? connected.count) < 4
+    }
+
     private func cameraButton(_ camera: NvrCamera) -> some View {
         Button {
             Haptics.tap()
@@ -114,9 +127,7 @@ struct CamerasView: View {
                 openedCamera = camera
             }
         } label: {
-            CameraTile(camera: camera,
-                       live: (store.cameras.firstIndex(of: camera) ?? 0) < 4 || store.gridAudioCameraId == camera.id,
-                       showName: showCameraNames)
+            CameraTile(camera: camera, live: isLive(camera), showName: showCameraNames)
                 .overlay(RoundedRectangle(cornerRadius: 14)
                     .stroke(moveSource == camera.id ? Theme.accent : .clear, lineWidth: 3))
         }
@@ -240,7 +251,13 @@ private struct CameraTile: View {
     @State private var streamMode = 0
     @State private var lastProgress = -1.0
     @State private var stalledTicks = 0
-    private var offline: Bool { camera.recorded == true && camera.recording == false }
+    @State private var streamAttempt = 0
+    @State private var streamDown = false
+    @State private var streamUp = false
+    @State private var downTicks = 0
+    /// Staccata: lo dice il registratore, oppure il suo live non arriva. L'indizio dei registratori che non lo
+    /// dicono vale finché il live non dimostra il contrario.
+    private var offline: Bool { camera.declaredOffline || streamDown || (camera.looksOffline && !streamUp) }
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
@@ -258,7 +275,7 @@ private struct CameraTile: View {
                 LinearGradient(colors: [.clear, .black.opacity(0.82)], startPoint: .center, endPoint: .bottom)
                     .allowsHitTesting(false)
                 HStack(spacing: 6) {
-                    Circle().fill(camera.recording == true ? Color.red : Theme.accent).frame(width: 7, height: 7)
+                    Circle().fill(offline ? Theme.dim : (camera.recording == true ? Color.red : Theme.accent)).frame(width: 7, height: 7)
                     Text(camera.name).font(.system(size: 12, weight: .bold)).lineLimit(1)
                 }
                 .shadow(color: .black, radius: 3)
@@ -271,20 +288,26 @@ private struct CameraTile: View {
         .aspectRatio(16/9, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line))
-        .onAppear { if live && !offline { startStream() } }
+        .onAppear { if checkWanted { startStream() } }
         .onChange(of: live) { _, enabled in
-            if enabled && !offline { startStream() }
+            if enabled && !camera.declaredOffline { startStream() }
             else { player.pause(); player.replaceCurrentItem(with: nil); streamReady = false }
         }
         .onChange(of: offline) { _, isOffline in
             if isOffline { player.pause(); player.replaceCurrentItem(with: nil); streamReady = false }
-            else if live { startStream() }
+            else if live && !streamUp { startStream() }
         }
         .onDisappear { player.pause(); player.replaceCurrentItem(with: nil) }
         .onChange(of: store.gridAudioCameraId) { _, id in player.isMuted = id != camera.id }
         .onReceive(Timer.publish(every: 3, on: .main, in: .common).autoconnect()) { _ in
             guard UIApplication.shared.applicationState == .active else { return }
             if !streamReady { snapshotTick += 1 }
+            if offline && !camera.declaredOffline {
+                // ogni 30 secondi si ricontrolla se la telecamera è tornata
+                downTicks += 1
+                if downTicks >= 10 { downTicks = 0; startStream() }
+                return
+            }
             guard live, player.currentItem != nil else { return }
             let position = player.currentTime().seconds
             if streamReady && position.isFinite && (lastProgress < 0 || abs(position - lastProgress) > 0.1) {
@@ -318,8 +341,11 @@ private struct CameraTile: View {
         .background(recordingBadge ? Color.red.opacity(0.85) : Theme.accent.opacity(0.75), in: Capsule())
     }
 
+    /// Il live si controlla per i riquadri dal vivo e per quelli che il registratore dà per staccati senza dirlo.
+    private var checkWanted: Bool { !camera.declaredOffline && (live || camera.looksOffline) }
+
     private func startStream() {
-        guard !offline else { return }
+        guard !camera.declaredOffline else { return }
         var query = [URLQueryItem(name: "src", value: camera.id)]
         if streamMode == 1 { query.append(URLQueryItem(name: "quality", value: "sub")) }
         if streamMode == 2 { query.append(URLQueryItem(name: "mode", value: "ts")) }
@@ -327,9 +353,26 @@ private struct CameraTile: View {
         streamReady = false
         lastProgress = -1
         stalledTicks = 0
-        player.isMuted = store.gridAudioCameraId != camera.id
-        player.replaceCurrentItem(with: AVPlayerItem(url: url))
-        player.play()
+        downTicks = 0
+        streamAttempt += 1
+        let attempt = streamAttempt
+        Task {
+            // il registratore risponde con una scaletta vuota quando non raggiunge la telecamera
+            let available = await store.liveAvailable(url)
+            guard attempt == streamAttempt else { return }
+            if available == false {
+                player.pause()
+                player.replaceCurrentItem(with: nil)
+                streamDown = true
+                return
+            }
+            streamDown = false
+            streamUp = true
+            guard live else { return }
+            player.isMuted = store.gridAudioCameraId != camera.id
+            player.replaceCurrentItem(with: AVPlayerItem(url: url))
+            player.play()
+        }
     }
 }
 
@@ -351,6 +394,10 @@ struct CameraDetailView: View {
     @State private var stalledTicks = 0
     @State private var snapshotTick = 0
     @State private var streamMessage = ""
+    @State private var streamAttempt = 0
+    @State private var streamDown = false
+    @State private var streamUp = false
+    @State private var downTicks = 0
     @State private var controlError = ""
     @State private var showSiren = false
     @State private var showPtzPanel = false
@@ -379,13 +426,18 @@ struct CameraDetailView: View {
     private var canLight: Bool { quick?.light ?? (activeCamera.ezLight == true) }
     private var canTalk: Bool { quick?.talk ?? (activeCamera.talk == true) }
     private var canSettings: Bool { quick != nil || activeCamera.settings == true }
-    private var offline: Bool { activeCamera.recorded == true && activeCamera.recording == false }
+    /// Staccata: lo dice il registratore, oppure il suo live non arriva. L'indizio dei registratori che non lo
+    /// dicono vale finché il live non dimostra il contrario.
+    private var offline: Bool { activeCamera.declaredOffline || streamDown || (activeCamera.looksOffline && !streamUp) }
+    /// Modalità PTZ: sul video restano solo il pad e il pulsante per chiuderlo.
+    private var ptzMode: Bool { showPtzPanel && canPtz && !offline }
 
     private func scheduleControlsHide() {
         controlsHideTask?.cancel()
-        guard controlsVisible else { return }
+        // col PTZ aperto i comandi restano sul video (trasparenti) finché non si chiude
+        guard controlsVisible, !showPtzPanel else { return }
         controlsHideTask = Task {
-            try? await Task.sleep(nanoseconds: showPtzPanel ? 12_000_000_000 : 5_000_000_000)
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
             if !Task.isCancelled { withAnimation { controlsVisible = false } }
         }
     }
@@ -470,6 +522,8 @@ struct CameraDetailView: View {
             zoomRequest += 1
             streamMode = 0
             streamMessage = ""
+            streamDown = false
+            streamUp = false
             controlError = ""
             photoMessage = ""
             showPtzPanel = false
@@ -478,6 +532,8 @@ struct CameraDetailView: View {
             loadQuick()
             scheduleControlsHide()
         }
+        // il registratore ha cambiato idea sulla telecamera: si riparte da lì
+        .onChange(of: activeCamera.online) { _, _ in streamDown = false; start() }
         .onChange(of: showPtzPanel) { _, _ in scheduleControlsHide() }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
             guard touring, !controlsVisible, zoom <= 1, store.cameras.count > 1 else { return }
@@ -487,6 +543,12 @@ struct CameraDetailView: View {
         .onReceive(Timer.publish(every: 3, on: .main, in: .common).autoconnect()) { _ in
             guard UIApplication.shared.applicationState == .active else { return }
             if !streamReady { snapshotTick += 1 }
+            if offline && !activeCamera.declaredOffline {
+                // ogni 30 secondi si ricontrolla se la telecamera è tornata
+                downTicks += 1
+                if downTicks >= 10 { downTicks = 0; start() }
+                return
+            }
             guard player.currentItem != nil else { return }
             let position = player.currentTime().seconds
             if streamReady && position.isFinite && (lastProgress < 0 || abs(position - lastProgress) > 0.1) {
@@ -516,10 +578,10 @@ struct CameraDetailView: View {
                     .font(.caption2).foregroundStyle(Theme.dim)
             }
             Spacer(minLength: 4)
-            Text(touring ? "RONDA" : (activeCamera.recording == true ? "REC" : "LIVE"))
+            Text(touring ? "RONDA" : (offline ? "OFFLINE" : (activeCamera.recording == true ? "REC" : "LIVE")))
                 .font(.caption2.bold()).foregroundStyle(.white)
                 .padding(.horizontal, 9).padding(.vertical, 5)
-                .background(touring ? Color.green.opacity(0.65) : (activeCamera.recording == true ? Color.red.opacity(0.8) : Theme.accent.opacity(0.8)), in: Capsule())
+                .background(touring ? Color.green.opacity(0.65) : (offline ? Color.gray.opacity(0.6) : (activeCamera.recording == true ? Color.red.opacity(0.8) : Theme.accent.opacity(0.8))), in: Capsule())
         }
         .padding(10)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
@@ -528,7 +590,8 @@ struct CameraDetailView: View {
 
     private var controlsPanel: some View {
         VStack(spacing: 9) {
-            if showPtzPanel && canPtz {
+            if ptzMode {
+                // modalità PTZ: sul video restano solo il pad e il pulsante per chiuderlo, trasparenti
                 VStack(spacing: 6) {
                     Text("Muovi la telecamera").font(.caption.bold()).foregroundStyle(Theme.dim)
                     ptzButton("Su", symbol: "arrow.up", direction: "up")
@@ -539,76 +602,83 @@ struct CameraDetailView: View {
                     }
                     if !controlError.isEmpty { Text(controlError).font(.caption).foregroundStyle(.orange) }
                 }.frame(maxWidth: .infinity).padding(9)
-                    .background(Color.black.opacity(0.25), in: RoundedRectangle(cornerRadius: 12))
-            }
-            if zoom > 1.05 {
-                Text("Zoom \(zoom.formatted(.number.precision(.fractionLength(1))))× · trascina per esplorare · doppio tocco per adattare")
-                    .font(.caption2).foregroundStyle(Theme.dim).frame(maxWidth: .infinity)
-            }
-            if canSiren || canLight || canTalk || canSettings {
+                    .background(Color.black.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                viewerTile("Fine PTZ", symbol: "checkmark") { showPtzPanel = false }
+                    .frame(maxWidth: 180)
+                    .frame(maxWidth: .infinity)
+            } else {
+                if zoom > 1.05 {
+                    Text("Zoom \(zoom.formatted(.number.precision(.fractionLength(1))))× · trascina per esplorare · doppio tocco per adattare")
+                        .font(.caption2).foregroundStyle(Theme.dim).frame(maxWidth: .infinity)
+                }
+                // a una telecamera staccata restano registrazioni, ronda e cambio telecamera
+                if !offline && (canSiren || canLight || canTalk || canSettings) {
+                    HStack(spacing: 8) {
+                        if canSiren {
+                            viewerTile(quick?.sirenOn == true ? "Allarme attivo" : "Allarme", symbol: "alarm.fill",
+                                       active: quick?.sirenOn == true, activeColor: .red) { showSiren = true }
+                        }
+                        if canLight {
+                            viewerTile(lightBusy ? "Faretto…" : (quick?.lightOn == true ? "Faretto acceso" : "Faretto"),
+                                       symbol: quick?.lightOn == true ? "flashlight.on.fill" : "flashlight.off.fill",
+                                       active: quick?.lightOn == true, activeColor: .orange) { toggleLight() }
+                        }
+                        if canTalk {
+                            TalkHoldTile(title: talking ? "Rilascia per inviare" : (sendingTalk ? "Invio…" : "Parla (tieni premuto)"),
+                                         active: talking, onStart: { talkStart() }, onStop: { talkStop() })
+                        }
+                        if canSettings {
+                            viewerTile("Impostazioni", symbol: "slider.horizontal.3") { showCamSettings = true }
+                        }
+                    }
+                }
                 HStack(spacing: 8) {
-                    if canSiren {
-                        viewerTile(quick?.sirenOn == true ? "Allarme attivo" : "Allarme", symbol: "alarm.fill",
-                                   active: quick?.sirenOn == true, activeColor: .red) { showSiren = true }
+                    if !offline {
+                        viewerTile(audioOn ? "Audio acceso" : "Audio", symbol: audioOn ? "speaker.wave.2.fill" : "speaker.slash") {
+                            audioOn.toggle(); player.isMuted = !audioOn
+                        }
+                        viewerTile(savingPhoto ? "Foto…" : "Foto", symbol: "camera.fill") {
+                            guard !savingPhoto else { return }
+                            Task { await savePhoto() }
+                        }
                     }
-                    if canLight {
-                        viewerTile(lightBusy ? "Faretto…" : (quick?.lightOn == true ? "Faretto acceso" : "Faretto"),
-                                   symbol: quick?.lightOn == true ? "flashlight.on.fill" : "flashlight.off.fill",
-                                   active: quick?.lightOn == true, activeColor: .orange) { toggleLight() }
-                    }
-                    if canTalk {
-                        TalkHoldTile(title: talking ? "Rilascia per inviare" : (sendingTalk ? "Invio…" : "Parla (tieni premuto)"),
-                                     active: talking, onStart: { talkStart() }, onStop: { talkStop() })
-                    }
-                    if canSettings {
-                        viewerTile("Impostazioni", symbol: "slider.horizontal.3") { showCamSettings = true }
-                    }
-                }
-            }
-            HStack(spacing: 8) {
-                viewerTile(audioOn ? "Audio acceso" : "Audio", symbol: audioOn ? "speaker.wave.2.fill" : "speaker.slash") {
-                    audioOn.toggle(); player.isMuted = !audioOn
-                }
-                viewerTile(savingPhoto ? "Foto…" : "Foto", symbol: "camera.fill") {
-                    guard !savingPhoto else { return }
-                    Task { await savePhoto() }
-                }
-                NavigationLink {
-                    RecordingsView(inStack: true, initialCameraId: activeCamera.id)
-                } label: {
-                    viewerTileLabel("Registrazioni", symbol: "clock.arrow.circlepath")
-                }.buttonStyle(.plain)
-                if store.cameras.count > 1 {
-                    viewerTile(touring ? "Ferma ronda" : "Ronda", symbol: touring ? "stop.fill" : "play.square.stack.fill", active: touring) {
-                        touring.toggle(); tourCountdown = tourSeconds
-                        if touring { controlsVisible = false; audioOn = false; player.isMuted = true }
+                    NavigationLink {
+                        RecordingsView(inStack: true, initialCameraId: activeCamera.id)
+                    } label: {
+                        viewerTileLabel("Registrazioni", symbol: "clock.arrow.circlepath")
+                    }.buttonStyle(.plain)
+                    if store.cameras.count > 1 {
+                        viewerTile(touring ? "Ferma ronda" : "Ronda", symbol: touring ? "stop.fill" : "play.square.stack.fill", active: touring) {
+                            touring.toggle(); tourCountdown = tourSeconds
+                            if touring { controlsVisible = false; audioOn = false; player.isMuted = true }
+                        }
                     }
                 }
-            }
-            HStack(spacing: 8) {
-                if store.cameras.count > 1 {
-                    viewerTile("Precedente", symbol: "chevron.left") { switchCamera(-1) }
-                    viewerTile("Successiva", symbol: "chevron.right") { switchCamera(1) }
+                HStack(spacing: 8) {
+                    if store.cameras.count > 1 {
+                        viewerTile("Precedente", symbol: "chevron.left") { switchCamera(-1) }
+                        viewerTile("Successiva", symbol: "chevron.right") { switchCamera(1) }
+                    }
+                    if !offline && canPtz {
+                        viewerTile("PTZ", symbol: "arrow.up.left.and.arrow.down.right", active: showPtzPanel) {
+                            showPtzPanel.toggle()
+                        }
+                    }
+                    Menu {
+                        Button("Salva foto in Libreria", systemImage: "square.and.arrow.down") {
+                            guard !savingPhoto else { return }
+                            Task { await savePhoto() }
+                        }
+                        Button("Condividi la foto", systemImage: "square.and.arrow.up") {
+                            Task { await sharePhoto() }
+                        }
+                        Button("Ricollega il video", systemImage: "arrow.clockwise") { streamMode = 0; start() }
+                        Button("Adatta il video", systemImage: "arrow.down.right.and.arrow.up.left") { zoom = 1; zoomRequest += 1 }
+                        if canSettings {
+                            Button("Impostazioni della telecamera", systemImage: "slider.horizontal.3") { showCamSettings = true }
+                        }
+                    } label: { viewerTileLabel("Altro", symbol: "ellipsis.circle") }
                 }
-                if canPtz {
-                    viewerTile("PTZ", symbol: "arrow.up.left.and.arrow.down.right", active: showPtzPanel) {
-                        showPtzPanel.toggle()
-                    }
-                }
-                Menu {
-                    Button("Salva foto in Libreria", systemImage: "square.and.arrow.down") {
-                        guard !savingPhoto else { return }
-                        Task { await savePhoto() }
-                    }
-                    Button("Condividi la foto", systemImage: "square.and.arrow.up") {
-                        Task { await sharePhoto() }
-                    }
-                    Button("Ricollega il video", systemImage: "arrow.clockwise") { streamMode = 0; start() }
-                    Button("Adatta il video", systemImage: "arrow.down.right.and.arrow.up.left") { zoom = 1; zoomRequest += 1 }
-                    if canSettings {
-                        Button("Impostazioni della telecamera", systemImage: "slider.horizontal.3") { showCamSettings = true }
-                    }
-                } label: { viewerTileLabel("Altro", symbol: "ellipsis.circle") }
             }
         }
         .padding(10)
@@ -617,7 +687,8 @@ struct CameraDetailView: View {
     }
 
     private func start() {
-        guard !offline else {
+        streamAttempt += 1
+        guard !activeCamera.declaredOffline else {
             player.pause()
             player.replaceCurrentItem(with: nil)
             streamReady = false
@@ -631,11 +702,26 @@ struct CameraDetailView: View {
         streamReady = false
         lastProgress = -1
         stalledTicks = 0
+        downTicks = 0
         streamMessage = streamMode == 1 ? "Provo il profilo ONVIF leggero…" :
                         streamMode == 2 ? "Provo il formato video alternativo…" : ""
-        player.replaceCurrentItem(with: AVPlayerItem(url: url))
-        player.isMuted = !audioOn
-        player.play()
+        let attempt = streamAttempt
+        Task {
+            // il registratore risponde con una scaletta vuota quando non raggiunge la telecamera
+            let available = await store.liveAvailable(url)
+            guard attempt == streamAttempt else { return }
+            if available == false {
+                player.pause()
+                player.replaceCurrentItem(with: nil)
+                streamDown = true
+                return
+            }
+            streamDown = false
+            streamUp = true
+            player.replaceCurrentItem(with: AVPlayerItem(url: url))
+            player.isMuted = !audioOn
+            player.play()
+        }
     }
 
     private func viewerTileLabel(_ title: String, symbol: String, active: Bool = false, activeColor: Color = Theme.accent) -> some View {
@@ -814,8 +900,14 @@ struct CameraDetailView: View {
     }
 
     private func switchCamera(_ step: Int) {
-        guard store.cameras.count > 1, let index = store.cameras.firstIndex(where: { $0.id == activeId }) else { return }
-        activeId = store.cameras[(index + step + store.cameras.count) % store.cameras.count].id
+        let cameras = store.cameras
+        guard cameras.count > 1, let index = cameras.firstIndex(where: { $0.id == activeId }) else { return }
+        var next = (index + step + cameras.count) % cameras.count
+        // nella ronda le telecamere staccate si saltano
+        while touring && next != index && (cameras[next].declaredOffline || cameras[next].looksOffline) {
+            next = (next + step + cameras.count) % cameras.count
+        }
+        activeId = cameras[next].id
         tourCountdown = tourSeconds
     }
 }

@@ -19,7 +19,10 @@ struct AISettingsView: View {
                         if let state {
                             Toggle("Attiva rilevamento AI", isOn: $enabled)
                             Stepper("Telecamere analizzate insieme: \(maxCameras)", value: $maxCameras, in: 1...16)
-                            Stepper("Correzione orario camere: \(latency) secondi", value: $latency, in: 0...30)
+                            // con il registratore che mette a posto da solo l'orario delle telecamere la correzione a mano non c'è
+                            if state.latencyNeeded != false {
+                                Stepper("Correzione orario camere: \(latency) secondi", value: $latency, in: 0...30)
+                            }
                             if !state.available {
                                 Text("Modello AI non disponibile sul registratore.").foregroundStyle(.orange)
                             }

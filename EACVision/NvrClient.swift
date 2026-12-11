@@ -7,12 +7,21 @@ struct NvrCamera: Identifiable, Decodable, Hashable {
     let name: String
     let recorded: Bool?
     let recording: Bool?
+    /// Il registratore dice se sta mandando video (EAC Vision AI 0.2.14 e successivi); nil = non lo dice.
+    let online: Bool?
     let recordedAudio: Bool?
     let ezPtz: Bool?
     let ezSiren: Bool?
     let ezLight: Bool?
     let talk: Bool?
     let settings: Bool?
+
+    /// Il registratore la dà per staccata (spenta o senza rete).
+    var declaredOffline: Bool { online == false }
+
+    /// Con i registratori che non dicono se è collegata: ha registrazioni ma ora non registra. È solo un indizio,
+    /// finché il live non dimostra il contrario.
+    var looksOffline: Bool { online == nil && recorded == true && recording == false }
 }
 
 /// Tasti rapidi della telecamera (da Home Assistant: EZVIZ / ONVIF).
@@ -144,11 +153,15 @@ struct AIState: Decodable {
     let available: Bool
     let maxCameras: Int
     let latency: Int
+    /// Resta qualche registrazione precedente all'orario di arrivo: per quella vale la correzione scelta a mano.
+    /// False = il registratore mette a posto l'orario da solo (EAC Vision AI 0.2.14 e successivi); nil = non lo dice.
+    let latencyNeeded: Bool?
     let cams: [String: AICameraState]
 
     enum CodingKeys: String, CodingKey {
         case enabled, available, latency, cams
         case maxCameras = "max_cameras"
+        case latencyNeeded = "latency_needed"
     }
 }
 
@@ -339,6 +352,19 @@ final class NvrStore: ObservableObject {
     }
 
     func endpoint(_ path: String, query: [URLQueryItem] = []) -> URL? { url(path, query: query) }
+
+    /// Il live della telecamera c'è? Il registratore risponde con una scaletta vuota (o un errore) quando non la
+    /// raggiunge. nil = nemmeno il registratore risponde: non si sa.
+    func liveAvailable(_ address: URL) async -> Bool? {
+        var request = URLRequest(url: address)
+        request.timeoutInterval = 15
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse else { return nil }
+            return http.statusCode == 200 && !data.isEmpty
+        } catch { return nil }
+    }
 
     private func fetch<T: Decodable>(_ path: String, query: [URLQueryItem] = [], base: URL? = nil, key: String? = nil, timeout: TimeInterval = 20) async throws -> T {
         guard let address = url(path, query: query, base: base, key: key) else { throw NvrError(message: "NVR non configurato") }
