@@ -33,27 +33,33 @@ struct CamerasView: View {
                             .font(.footnote).foregroundStyle(Theme.accent).padding(.vertical, 8)
                     }
                     Group {
-                    if store.layoutName == "1+6" && store.cameras.count == 7 {
+                    if store.layoutName == "1+7" && store.cameras.count >= 7 && store.cameras.count <= 8
+                        && UIScreen.main.bounds.width > UIScreen.main.bounds.height {
                         GeometryReader { geometry in
-                            let small = (geometry.size.width - 16) / 3
-                            let rightHeight = small * 9 / 16 * 4 + 24
+                            let small = (geometry.size.width - 24) / 4
+                            let cellHeight = small * 9 / 16
+                            let largeHeight = cellHeight * 3 + 16
                             VStack(spacing: 8) {
                                 HStack(alignment: .top, spacing: 8) {
                                     cameraButton(store.cameras[0])
-                                        .frame(width: small * 2 + 8, height: rightHeight)
+                                        .frame(width: small * 3 + 16, height: largeHeight)
                                     VStack(spacing: 8) {
-                                        ForEach(store.cameras[1..<5]) { camera in
+                                        ForEach(store.cameras[1..<4]) { camera in
                                             cameraButton(camera).frame(width: small)
                                         }
                                     }
                                 }
                                 HStack(spacing: 8) {
-                                    cameraButton(store.cameras[5])
-                                    cameraButton(store.cameras[6])
+                                    ForEach(store.cameras[4..<min(store.cameras.count, 8)]) { camera in
+                                        cameraButton(camera).frame(width: small)
+                                    }
+                                    if store.cameras.count == 7 {
+                                        Color.clear.frame(width: small, height: cellHeight)
+                                    }
                                 }
                             }
                         }
-                        .frame(height: UIScreen.main.bounds.width * 1.1)
+                        .frame(height: (UIScreen.main.bounds.width - 24) / 4 * 9 / 16 * 4 + 24)
                     } else {
                         LazyVGrid(columns: gridColumns, spacing: 8) {
                             ForEach(store.cameras) { camera in cameraButton(camera) }
@@ -170,7 +176,7 @@ struct CamerasView: View {
                     } label: {
                         Chip(title: store.viewName, symbol: "square.grid.2x2")
                     }
-                    if store.layoutName != "1+6" {
+                    if store.layoutName != "1+7" {
                         Menu {
                             ForEach(1...3, id: \.self) { cols in
                                 Button(cols == 1 ? "Una camera grande" : "\(cols) colonne",
@@ -304,10 +310,16 @@ private struct CameraTile: View {
             if offline && !camera.declaredOffline {
                 // ogni 30 secondi si ricontrolla se la telecamera è tornata
                 downTicks += 1
-                if downTicks >= 10 { downTicks = 0; startStream() }
+                if downTicks >= 1 { downTicks = 0; startStream() }
                 return
             }
-            guard live, player.currentItem != nil else { return }
+            guard live else { return }
+            if player.currentItem == nil {
+                // Il vecchio item può sparire dopo un riavvio del server senza
+                // generare un errore AVPlayer: non lasciare il riquadro fermo.
+                startStream()
+                return
+            }
             let position = player.currentTime().seconds
             if streamReady && position.isFinite && (lastProgress < 0 || abs(position - lastProgress) > 0.1) {
                 lastProgress = position
@@ -315,7 +327,7 @@ private struct CameraTile: View {
                 return
             }
             stalledTicks += 1
-            if stalledTicks >= (streamMode == 2 ? 6 : 3) {
+            if stalledTicks >= (streamMode == 2 ? 4 : 2) {
                 streamMode = streamMode == 2 ? 0 : (store.baseURL?.port == 8766 ? 2 : streamMode + 1)
                 startStream()
             }
@@ -359,10 +371,11 @@ private struct CameraTile: View {
             // il registratore risponde con una scaletta vuota quando non raggiunge la telecamera
             let available = await store.liveAvailable(url)
             guard attempt == streamAttempt else { return }
-            if available == false {
+            if available != true {
                 player.pause()
                 player.replaceCurrentItem(with: nil)
                 streamDown = true
+                store.requestReconnect()
                 return
             }
             streamDown = false
@@ -533,6 +546,13 @@ struct CameraDetailView: View {
         }
         // il registratore ha cambiato idea sulla telecamera: si riparte da lì
         .onChange(of: activeCamera.online) { _, _ in streamDown = false; start() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            // Dopo sospensione dell'app, cambio rete o riavvio dell'NVR il vecchio
+            // HLS non va riutilizzato: si crea subito un collegamento nuovo.
+            guard !activeCamera.declaredOffline else { return }
+            streamMode = 0
+            start()
+        }
         .onChange(of: showPtzPanel) { _, _ in scheduleControlsHide() }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
             guard touring, !controlsVisible, zoom <= 1, store.cameras.count > 1 else { return }
@@ -545,10 +565,15 @@ struct CameraDetailView: View {
             if offline && !activeCamera.declaredOffline {
                 // ogni 30 secondi si ricontrolla se la telecamera è tornata
                 downTicks += 1
-                if downTicks >= 10 { downTicks = 0; start() }
+                if downTicks >= 1 { downTicks = 0; start() }
                 return
             }
-            guard player.currentItem != nil else { return }
+            if player.currentItem == nil {
+                // Dopo un riavvio di Home Assistant l'HLS precedente può essere
+                // rimosso senza error callback: ricollega anche da qui.
+                start()
+                return
+            }
             let position = player.currentTime().seconds
             if streamReady && position.isFinite && (lastProgress < 0 || abs(position - lastProgress) > 0.1) {
                 lastProgress = position
@@ -556,7 +581,7 @@ struct CameraDetailView: View {
                 return
             }
             stalledTicks += 1
-            if stalledTicks >= (streamMode == 2 ? 6 : 3) {
+            if stalledTicks >= (streamMode == 2 ? 4 : 2) {
                 streamMode = streamMode == 2 ? 0 : (store.baseURL?.port == 8766 ? 2 : streamMode + 1)
                 start()
             }
@@ -709,10 +734,11 @@ struct CameraDetailView: View {
             // il registratore risponde con una scaletta vuota quando non raggiunge la telecamera
             let available = await store.liveAvailable(url)
             guard attempt == streamAttempt else { return }
-            if available == false {
+            if available != true {
                 player.pause()
                 player.replaceCurrentItem(with: nil)
                 streamDown = true
+                store.requestReconnect()
                 return
             }
             streamDown = false
@@ -1109,11 +1135,17 @@ private struct CameraSnapshot: View {
         ])) { phase in
             switch phase {
             case .success(let image): image.resizable().scaledToFit()
-            case .failure: Color.black.overlay {
+            case .failure: Theme.panel2.overlay {
                 Label("Istantanea non disponibile", systemImage: "video.slash")
                     .font(.caption2).foregroundStyle(Theme.dim).padding(8)
             }
-            default: Color.black.overlay { ProgressView().tint(Theme.accent) }
+            default: Theme.panel2.overlay {
+                VStack(spacing: 6) {
+                    ProgressView().tint(Theme.accent)
+                    Text("Collegamento live…")
+                        .font(.caption2).foregroundStyle(Theme.dim)
+                }
+            }
             }
         }
     }

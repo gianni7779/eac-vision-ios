@@ -14,11 +14,13 @@ struct RecordingsView: View {
     @EnvironmentObject private var store: NvrStore
     @State private var cameraId = ""
     @State private var day = ""
+    @State private var dayProtected = false
+    @State private var protectionMessage = ""
     @State private var days: [NvrDay] = []
     @State private var segments: [NvrSegment] = []
     @State private var recordingEvents: [NvrEvent] = []
     @State private var noiseBins: [Int: Double] = [:]
-    @State private var player = AVPlayer()
+    @State private var player = AVQueuePlayer()
     @StateObject private var preview = RecordingPreview()
     @State private var activeName = ""
     @State private var seconds = 0.0
@@ -86,6 +88,11 @@ struct RecordingsView: View {
             }
         }
         .onChange(of: cameraId) { _, _ in Task { await loadDays() } }
+        .onChange(of: day) { _, value in
+            protectionMessage = ""
+            guard let camera, !value.isEmpty else { dayProtected = false; return }
+            Task { dayProtected = (try? await store.dayProtected(for: camera, day: value)) ?? false }
+        }
         .onAppear { applyPendingJump(); if armedJump != nil { scheduleEventRetry() } }
         .onChange(of: store.pendingJump) { _, _ in applyPendingJump() }
         .onReceive(Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()) { _ in
@@ -94,10 +101,19 @@ struct RecordingsView: View {
             seconds = max(0, min(86399, segment.start - dayStart + player.currentTime().seconds))
         }
         .onReceive(NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification)) { notice in
-            guard let ended = notice.object as? AVPlayerItem, ended === player.currentItem,
+            guard let ended = notice.object as? AVPlayerItem,
                   let index = segments.firstIndex(where: { $0.name == activeName }),
                   index + 1 < segments.count else { return }
-            playSegment(segments[index + 1], offset: 0)
+            let next = segments[index + 1]
+            // AVQueuePlayer può essere già passato al pezzo successivo: in quel
+            // caso non si sostituisce il player e non compare il fotogramma nero.
+            if player.currentItem === ended { playSegment(next, offset: 0) }
+            else {
+                activeName = next.name
+                seconds = max(0, next.start - dayStart)
+                seekingPlayback = false
+                playing = player.rate > 0
+            }
         }
         .onDisappear {
             if !fullscreen {
@@ -193,6 +209,24 @@ struct RecordingsView: View {
                             .padding(.vertical, 10)
                     }
                 }
+            }
+            HStack(spacing: 10) {
+                Button {
+                    guard let camera, !day.isEmpty else { return }
+                    Task {
+                        do {
+                            dayProtected = try await store.setDayProtected(for: camera, day: day, protected: !dayProtected)
+                            protectionMessage = ""
+                            Haptics.tap()
+                        } catch { protectionMessage = error.localizedDescription }
+                    }
+                } label: {
+                    Label(dayProtected ? "Sblocca giorno" : "Proteggi giorno", systemImage: dayProtected ? "lock.open.fill" : "lock.fill")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(dayProtected ? .orange : Theme.accent)
+                Text(protectionMessage.isEmpty ? (dayProtected ? "Non verrà cancellato automaticamente" : "Conservazione automatica attiva") : protectionMessage)
+                    .font(.caption).foregroundStyle(protectionMessage.isEmpty ? Theme.dim : .orange)
             }
         }
     }
@@ -754,8 +788,18 @@ struct RecordingsView: View {
         if activeName != segment.name || player.currentItem == nil {
             activeName = segment.name
             let item = AVPlayerItem(url: url)
+            item.preferredForwardBufferDuration = 2
             hasSegmentAudio = nil
-            player.replaceCurrentItem(with: item)
+            player.removeAllItems()
+            player.insert(item, after: nil)
+            // Precarica il clip seguente nello stesso AVQueuePlayer: il passaggio
+            // automatico mantiene il fotogramma invece di azzerare il layer video.
+            if let index = segments.firstIndex(where: { $0.name == segment.name }), index + 1 < segments.count,
+               let nextURL = store.endpoint(segments[index + 1].url) {
+                let next = AVPlayerItem(url: nextURL)
+                next.preferredForwardBufferDuration = 2
+                player.insert(next, after: item)
+            }
             Task { @MainActor in
                 guard let tracks = try? await item.asset.loadTracks(withMediaType: .audio) else { return }
                 var present = false
@@ -797,7 +841,7 @@ struct RecordingsView: View {
 
     private func loadDays() async {
         guard let camera else { return }
-        player.replaceCurrentItem(with: nil)
+        player.removeAllItems()
         let selectedCamera = camera.id
         let requestID = UUID()
         loadRequest = requestID
@@ -827,7 +871,7 @@ struct RecordingsView: View {
                 segments = []
                 recordingEvents = []
                 player.pause()
-                player.replaceCurrentItem(with: nil)
+                player.removeAllItems()
                 error = ""
                 loadingSegments = false
                 return
@@ -857,7 +901,7 @@ struct RecordingsView: View {
         recordingEvents = []
         noiseBins = [:]
         setZoom(1)
-        player.replaceCurrentItem(with: nil)
+        player.removeAllItems()
         do {
             let loaded = try await store.segments(for: camera, day: selectedDay)
             guard loadRequest == requestID, cameraId == selectedCamera && day == selectedDay else { return }
