@@ -105,15 +105,20 @@ struct RecordingsView: View {
                   let index = segments.firstIndex(where: { $0.name == activeName }),
                   index + 1 < segments.count else { return }
             let next = segments[index + 1]
-            // AVQueuePlayer può essere già passato al pezzo successivo: in quel
-            // caso non si sostituisce il player e non compare il fotogramma nero.
-            if player.currentItem === ended { playSegment(next, offset: 0) }
-            else {
+            // La notifica arriva spesso PRIMA che AVQueuePlayer passi al pezzo in coda: se il pezzo dopo è già
+            // in coda non si tocca il player (ricaricarlo azzerava il video: lampo nero ogni 30 s). Si mette in
+            // coda quello ancora dopo, così ce n'è sempre uno pronto.
+            let queued = player.items().contains { $0 !== ended }
+            if queued {
                 activeName = next.name
                 seconds = max(0, next.start - dayStart)
                 seekingPlayback = false
-                playing = player.rate > 0
-            }
+                enqueue(from: index + 2, after: player.items().last)
+                DispatchQueue.main.async {
+                    if player.rate == 0 && playing { player.playImmediately(atRate: Float(speed)) }
+                    playing = player.rate > 0 || playing
+                }
+            } else { playSegment(next, offset: 0) }
         }
         .onDisappear {
             if !fullscreen {
@@ -343,7 +348,7 @@ struct RecordingsView: View {
                                 ForEach([0.5, 1.0, 2.0, 4.0, 8.0, 16.0], id: \.self) { value in
                                     Button("\(value.formatted())×") {
                                         speed = value
-                                        if player.rate > 0 { player.rate = Float(value) }
+                                        if player.rate > 0 { player.defaultRate = Float(value); player.rate = Float(value) }
                                     }
                                 }
                             } label: {
@@ -411,7 +416,7 @@ struct RecordingsView: View {
                     ForEach([0.5, 1.0, 2.0, 4.0, 8.0, 16.0], id: \.self) { value in
                         Button("\(value.formatted())×", systemImage: speed == value ? "checkmark" : "speedometer") {
                             speed = value
-                            if player.rate > 0 { player.rate = Float(value) }
+                            if player.rate > 0 { player.defaultRate = Float(value); player.rate = Float(value) }
                         }
                     }
                 } label: {
@@ -463,7 +468,7 @@ struct RecordingsView: View {
             return
         }
         if playing { player.pause(); playing = false }
-        else { player.play(); player.rate = Float(speed); playing = true }
+        else { player.play(); player.defaultRate = Float(speed); player.rate = Float(speed); playing = true }
     }
 
     private func toggleRecordingAudio() {
@@ -794,11 +799,8 @@ struct RecordingsView: View {
             player.insert(item, after: nil)
             // Precarica il clip seguente nello stesso AVQueuePlayer: il passaggio
             // automatico mantiene il fotogramma invece di azzerare il layer video.
-            if let index = segments.firstIndex(where: { $0.name == segment.name }), index + 1 < segments.count,
-               let nextURL = store.endpoint(segments[index + 1].url) {
-                let next = AVPlayerItem(url: nextURL)
-                next.preferredForwardBufferDuration = 2
-                player.insert(next, after: item)
+            if let index = segments.firstIndex(where: { $0.name == segment.name }) {
+                enqueue(from: index + 1, after: item)
             }
             Task { @MainActor in
                 guard let tracks = try? await item.asset.loadTracks(withMediaType: .audio) else { return }
@@ -820,10 +822,20 @@ struct RecordingsView: View {
                 guard playRequest == request else { return }
                 seekingPlayback = false
                 guard finished else { return }
+                player.defaultRate = Float(speed)   // la velocità resta anche al passaggio al pezzo successivo
                 player.playImmediately(atRate: Float(speed))
                 playing = true
             }
         }
+    }
+
+    /// Mette in coda il pezzo [from] (se c'è e non è già in coda) dopo [after].
+    private func enqueue(from index: Int, after: AVPlayerItem?) {
+        guard index < segments.count, let url = store.endpoint(segments[index].url) else { return }
+        if player.items().contains(where: { ($0.asset as? AVURLAsset)?.url == url }) { return }
+        let item = AVPlayerItem(url: url)
+        item.preferredForwardBufferDuration = 2
+        if player.canInsert(item, after: after) { player.insert(item, after: after) }
     }
 
     private func showPreview(_ value: Double) {
