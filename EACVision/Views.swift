@@ -369,7 +369,8 @@ private struct CameraTile: View {
         let attempt = streamAttempt
         Task {
             // il registratore risponde con una scaletta vuota quando non raggiunge la telecamera
-            let available = await store.liveAvailable(url)
+            let session = await store.liveSession(url)
+            let available = session.available
             guard attempt == streamAttempt else { return }
             if available != true {
                 player.pause()
@@ -382,7 +383,8 @@ private struct CameraTile: View {
             streamUp = true
             guard live else { return }
             player.isMuted = store.gridAudioCameraId != camera.id
-            player.replaceCurrentItem(with: AVPlayerItem(url: url))
+            player.replaceCurrentItem(with: fastLiveItem(session.url ?? url))
+            player.automaticallyWaitsToMinimizeStalling = false
             player.play()
         }
     }
@@ -732,7 +734,8 @@ struct CameraDetailView: View {
         let attempt = streamAttempt
         Task {
             // il registratore risponde con una scaletta vuota quando non raggiunge la telecamera
-            let available = await store.liveAvailable(url)
+            let session = await store.liveSession(url)
+            let available = session.available
             guard attempt == streamAttempt else { return }
             if available != true {
                 player.pause()
@@ -743,7 +746,8 @@ struct CameraDetailView: View {
             }
             streamDown = false
             streamUp = true
-            player.replaceCurrentItem(with: AVPlayerItem(url: url))
+            player.replaceCurrentItem(with: fastLiveItem(session.url ?? url))
+            player.automaticallyWaitsToMinimizeStalling = false
             player.isMuted = !audioOn
             player.play()
         }
@@ -1711,4 +1715,12 @@ struct NotificationsSettingsView: View {
         catch { status = "Errore: \(error.localizedDescription)" }
         busy = false
     }
+}
+
+/// Live che parte appena c'è il primo pezzo: poco buffer davanti (si resta vicini al momento attuale).
+func fastLiveItem(_ url: URL) -> AVPlayerItem {
+    let item = AVPlayerItem(url: url)
+    item.preferredForwardBufferDuration = 1
+    item.automaticallyPreservesTimeOffsetFromLive = true
+    return item
 }

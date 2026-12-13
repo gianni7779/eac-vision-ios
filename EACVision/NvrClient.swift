@@ -382,15 +382,26 @@ final class NvrStore: ObservableObject {
 
     /// Il live della telecamera c'è? Il registratore risponde con una scaletta vuota (o un errore) quando non la
     /// raggiunge. nil = nemmeno il registratore risponde: non si sa.
-    func liveAvailable(_ address: URL) async -> Bool? {
+    func liveAvailable(_ address: URL) async -> Bool? { await liveSession(address).available }
+
+    /// Come liveAvailable, ma restituisce anche l'indirizzo del flusso appena aperto dal registratore: il player lo
+    /// usa direttamente. Prima il player richiedeva di nuovo la scaletta e il registratore apriva un secondo flusso
+    /// da zero (altra attesa del fotogramma completo): il live partiva con il doppio del ritardo.
+    func liveSession(_ address: URL) async -> (available: Bool?, url: URL?) {
         var request = URLRequest(url: address)
         request.timeoutInterval = 3
         request.cachePolicy = .reloadIgnoringLocalCacheData
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse else { return nil }
-            return http.statusCode == 200 && !data.isEmpty
-        } catch { return nil }
+            guard let http = response as? HTTPURLResponse else { return (nil, nil) }
+            guard http.statusCode == 200, !data.isEmpty else { return (false, nil) }
+            let text = String(decoding: data, as: UTF8.self)
+            // scaletta principale: la riga del flusso (hls/playlist.m3u8?id=...) è la sessione già avviata
+            let variant = text.split(whereSeparator: \.isNewline).map(String.init)
+                .first { !$0.hasPrefix("#") && !$0.trimmingCharacters(in: .whitespaces).isEmpty && $0.contains("playlist.m3u8") }
+            let session = variant.flatMap { URL(string: $0.trimmingCharacters(in: .whitespaces), relativeTo: address)?.absoluteURL }
+            return (true, session)
+        } catch { return (nil, nil) }
     }
 
     private func fetch<T: Decodable>(_ path: String, query: [URLQueryItem] = [], base: URL? = nil, key: String? = nil, timeout: TimeInterval = 20) async throws -> T {
