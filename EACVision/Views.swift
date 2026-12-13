@@ -327,7 +327,9 @@ private struct CameraTile: View {
                 return
             }
             stalledTicks += 1
-            if stalledTicks >= (streamMode == 2 ? 4 : 2) {
+            // in avvio si aspetta il primo fotogramma fino a 15 s (la camera manda un'immagine completa ogni 4 s):
+            // ripartire prima ricomincia da zero e il live non arriva mai; una volta partito, 6 s di blocco bastano
+            if stalledTicks >= (streamReady ? (streamMode == 2 ? 4 : 2) : 5) {
                 streamMode = streamMode == 2 ? 0 : (store.baseURL?.port == 8766 ? 2 : streamMode + 1)
                 startStream()
             }
@@ -367,12 +369,17 @@ private struct CameraTile: View {
         downTicks = 0
         streamAttempt += 1
         let attempt = streamAttempt
+        // il video parte subito; il controllo sulla telecamera gira in parallelo (prima si aspettava il controllo)
+        if live {
+            player.isMuted = store.gridAudioCameraId != camera.id
+            player.replaceCurrentItem(with: AVPlayerItem(url: url))
+            player.play()
+        }
         Task {
             // il registratore risponde con una scaletta vuota quando non raggiunge la telecamera
-            let session = await store.liveSession(url)
-            let available = session.available
+            let available = await store.liveAvailable(url)
             guard attempt == streamAttempt else { return }
-            if available != true {
+            if available == false {
                 player.pause()
                 player.replaceCurrentItem(with: nil)
                 streamDown = true
@@ -381,11 +388,6 @@ private struct CameraTile: View {
             }
             streamDown = false
             streamUp = true
-            guard live else { return }
-            player.isMuted = store.gridAudioCameraId != camera.id
-            player.replaceCurrentItem(with: fastLiveItem(session.url ?? url))
-            player.automaticallyWaitsToMinimizeStalling = false
-            player.play()
         }
     }
 }
@@ -583,7 +585,9 @@ struct CameraDetailView: View {
                 return
             }
             stalledTicks += 1
-            if stalledTicks >= (streamMode == 2 ? 4 : 2) {
+            // in avvio si aspetta il primo fotogramma fino a 15 s (la camera manda un'immagine completa ogni 4 s):
+            // ripartire prima ricomincia da zero e il live non arriva mai; una volta partito, 6 s di blocco bastano
+            if stalledTicks >= (streamReady ? (streamMode == 2 ? 4 : 2) : 5) {
                 streamMode = streamMode == 2 ? 0 : (store.baseURL?.port == 8766 ? 2 : streamMode + 1)
                 start()
             }
@@ -732,12 +736,15 @@ struct CameraDetailView: View {
         streamMessage = streamMode == 1 ? "Provo il profilo ONVIF leggero…" :
                         streamMode == 2 ? "Provo il formato video alternativo…" : ""
         let attempt = streamAttempt
+        // il video parte subito; il controllo sulla telecamera gira in parallelo
+        player.replaceCurrentItem(with: AVPlayerItem(url: url))
+        player.isMuted = !audioOn
+        player.play()
         Task {
             // il registratore risponde con una scaletta vuota quando non raggiunge la telecamera
-            let session = await store.liveSession(url)
-            let available = session.available
+            let available = await store.liveAvailable(url)
             guard attempt == streamAttempt else { return }
-            if available != true {
+            if available == false {
                 player.pause()
                 player.replaceCurrentItem(with: nil)
                 streamDown = true
@@ -746,10 +753,6 @@ struct CameraDetailView: View {
             }
             streamDown = false
             streamUp = true
-            player.replaceCurrentItem(with: fastLiveItem(session.url ?? url))
-            player.automaticallyWaitsToMinimizeStalling = false
-            player.isMuted = !audioOn
-            player.play()
         }
     }
 

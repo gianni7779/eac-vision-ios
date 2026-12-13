@@ -1,13 +1,20 @@
-EAC VISION PER IPHONE - VERSIONE 1.4.4
+EAC VISION PER IPHONE - VERSIONE 1.4.5
 Electronic Ascione Company
 ====================================
 
 INSTALLAZIONE
-  EACVision-1.4.4-unsigned.ipa (anche su GitHub, release "ipa").
+  EACVision-1.4.5-unsigned.ipa (anche su GitHub, release "ipa").
   L'IPA non e firmata: per installarla bisogna firmarla con Xcode,
   AltStore, SideStore o Sideloadly.
 
-NOVITA 1.4.4
+NOVITA 1.4.5
+  - Live di nuovo affidabile: torna il modo di riproduzione della 1.4.3 (la 1.4.4 lasciava
+    le camere senza live).
+  - Il video parte subito, senza aspettare il controllo sulla camera (che gira in parallelo).
+  - All'avvio si aspetta il primo fotogramma fino a 15 secondi invece di ripartire da capo
+    dopo 6: le camere mandano un'immagine completa ogni 4 secondi.
+
+NOVITA 1.4.4 (ritirata)
   - Live piu rapido: il flusso aperto per controllare la camera e lo stesso che si guarda
     (prima il registratore ne apriva un secondo da zero e l'attesa raddoppiava); il player
     parte appena arriva il primo pezzo.
