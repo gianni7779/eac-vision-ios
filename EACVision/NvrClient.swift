@@ -202,6 +202,7 @@ final class NvrStore: ObservableObject {
     @Published var layoutName = "4 riquadri"
     @Published var error = ""
     @Published var connected = false
+    @Published private(set) var reconnecting = false
     @Published var gridAudioCameraId = UserDefaults.standard.string(forKey: "nvr-grid-audio") ?? ""
     @Published var availableViews: [NvrView] = []
     @Published var selectedViewId = UserDefaults.standard.string(forKey: "nvr-view-id") ?? ""
@@ -214,6 +215,7 @@ final class NvrStore: ObservableObject {
     private(set) var baseURL: URL?
     private(set) var key = KeyStore.read()
     private var detectionTask: Task<Void, Never>?
+    private var reconnectTask: Task<Void, Never>?
     private var seenDetectionIds: Set<String> = []
     private var detectionScanDone = false
 
@@ -230,6 +232,7 @@ final class NvrStore: ObservableObject {
             connected = true
         }
         startDetectionWatcher()
+        if connected { startReconnectLoop() }
     }
 
     // MARK: Notifiche in app (rilevamenti del registratore mentre l'app è aperta)
@@ -274,6 +277,30 @@ final class NvrStore: ObservableObject {
         pendingLiveCamera = LiveCameraRequest(cameraId: ev.cam)
         selectedTab = .live
         detection = nil
+    }
+
+    /// Controlla il server senza chiudere la vista live dopo un riavvio.
+    func requestReconnect() {
+        guard connected, baseURL != nil, !key.isEmpty else { return }
+        startReconnectLoop()
+    }
+
+    private func startReconnectLoop() {
+        guard reconnectTask == nil, connected, baseURL != nil, !key.isEmpty else { return }
+        reconnectTask = Task { [weak self] in
+            guard let self else { return }
+            reconnecting = true
+            var wait: UInt64 = 250_000_000
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: wait)
+                if Task.isCancelled { break }
+                await refreshCameras()
+                if error.isEmpty { break }
+                wait = min(wait * 2, 8_000_000_000)
+            }
+            reconnecting = false
+            reconnectTask = nil
+        }
     }
 
     func handleDeepLink(_ link: URL) {
@@ -357,7 +384,7 @@ final class NvrStore: ObservableObject {
     /// raggiunge. nil = nemmeno il registratore risponde: non si sa.
     func liveAvailable(_ address: URL) async -> Bool? {
         var request = URLRequest(url: address)
-        request.timeoutInterval = 15
+        request.timeoutInterval = 3
         request.cachePolicy = .reloadIgnoringLocalCacheData
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
@@ -400,13 +427,15 @@ final class NvrStore: ObservableObject {
 
     private func selectView(_ cameras: [NvrCamera], from views: [NvrView]) -> [NvrCamera] {
         availableViews = views
-        let preferred = selectedViewId == "principale" && views.first?.layout == "L7" ? views.first : views.first(where: { $0.id == selectedViewId })
+        let preferred = selectedViewId == "principale" && views.first?.layout == "L8" ? views.first : views.first(where: { $0.id == selectedViewId })
         guard let view = preferred ?? views.first else { return cameras }
         selectedViewId = view.id
         viewName = view.name
-        layoutName = view.layout == "L7" ? "1+6" : view.layout == "L16" ? "16 riquadri" : view.layout == "L9" ? "9 riquadri" : "4 riquadri"
+        layoutName = view.layout == "L8" ? "1+7" : view.layout == "L7" ? "3+2+2" : view.layout == "L16" ? "16 riquadri" : view.layout == "L9" ? "9 riquadri" : "4 riquadri"
         let byId = Dictionary(uniqueKeysWithValues: cameras.map { ($0.id, $0) })
         let visible = view.slots.compactMap { byId[$0] }
+        // La vista principale L8 deve mantenere la camera grande scelta dal registratore.
+        if view.id == "principale" && view.layout == "L8" { return visible }
         let saved = UserDefaults.standard.stringArray(forKey: "nvr-grid-order-\(view.id)") ?? []
         guard !saved.isEmpty else { return visible }
         let positions = Dictionary(uniqueKeysWithValues: saved.enumerated().map { ($0.element, $0.offset) })
@@ -473,6 +502,9 @@ final class NvrStore: ObservableObject {
     }
 
     func disconnect() {
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        reconnecting = false
         pendingJump = nil
         cameras = []
         allCameras = []
@@ -497,11 +529,30 @@ final class NvrStore: ObservableObject {
             cameras = selectView(response.cams, from: views)
             name = response.name
             error = ""
-        } catch { self.error = error.localizedDescription }
+            connected = true
+            reconnecting = false
+        } catch {
+            self.error = error.localizedDescription
+            if connected { reconnecting = true; startReconnectLoop() }
+        }
     }
 
     func days(for camera: NvrCamera) async throws -> [NvrDay] {
         try await fetch("/eacnvr/days", query: [URLQueryItem(name: "cam", value: camera.id)])
+    }
+
+    func dayProtected(for camera: NvrCamera, day: String) async throws -> Bool {
+        let data: Data = try await control("/eacnvr/storage", query: [])
+        let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let days = (object?["protected_recordings"] as? [String: Any])?[camera.id] as? [String] ?? []
+        return days.contains(day)
+    }
+
+    func setDayProtected(for camera: NvrCamera, day: String, protected: Bool) async throws -> Bool {
+        let body = try JSONSerialization.data(withJSONObject: ["cam": camera.id, "day": day, "protected": protected])
+        _ = try await control("/eacnvr/recordings/protection", query: [], method: "POST", body: body,
+                              contentType: "application/json")
+        return protected
     }
 
     func segments(for camera: NvrCamera, day: String) async throws -> [NvrSegment] {
