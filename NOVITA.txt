@@ -1,4 +1,4 @@
-EAC VISION PER IPHONE - VERSIONE 1.4.5
+EAC VISION PER IPHONE - VERSIONE 1.4.6
 Electronic Ascione Company
 ====================================
 
@@ -6,6 +6,9 @@ INSTALLAZIONE
   EACVision-1.4.5-unsigned.ipa (anche su GitHub, release "ipa").
   L'IPA non e firmata: per installarla bisogna firmarla con Xcode,
   AltStore, SideStore o Sideloadly.
+
+NOVITA 1.4.6
+  - Banner dei rilevamenti testuale, senza scaricare o animare l'immagine sopra al live.
 
 NOVITA 1.4.5
   - Live di nuovo affidabile: torna il modo di riproduzione della 1.4.3 (la 1.4.4 lasciava
