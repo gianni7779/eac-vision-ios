@@ -65,7 +65,7 @@ struct RootView: View {
     }
 }
 
-/// Banner di un rilevamento del registratore: foto, tipo e telecamera; il tocco apre il live.
+/// Avviso testuale di un rilevamento: niente caricamento di immagini sopra al live.
 struct DetectionBanner: View {
     @EnvironmentObject private var store: NvrStore
     let event: NvrEvent
@@ -75,18 +75,6 @@ struct DetectionBanner: View {
     var body: some View {
         Button(action: onOpen) {
             HStack(spacing: 12) {
-                AsyncImage(url: store.eventImage(event)) { phase in
-                    if let image = phase.image {
-                        image.resizable().scaledToFit()
-                    } else {
-                        ZStack {
-                            Rectangle().fill(Color.black)
-                            Image(systemName: "video.fill").foregroundStyle(Theme.dim)
-                        }
-                    }
-                }
-                .frame(width: 96, height: 58)
-                .clipShape(RoundedRectangle(cornerRadius: 9))
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Image(systemName: symbol).foregroundStyle(Theme.accent)
