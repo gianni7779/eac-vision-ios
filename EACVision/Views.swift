@@ -314,7 +314,11 @@ private struct CameraTile: View {
                 return
             }
             guard live else { return }
-            if player.currentItem == nil {
+            if player.currentItem?.status == .failed {
+                store.requestReconnect()
+                streamMode = streamMode == 2 ? 0 : (store.baseURL?.port == 8766 ? 2 : streamMode + 1)
+            }
+            if player.currentItem == nil || player.currentItem?.status == .failed {
                 // Il vecchio item può sparire dopo un riavvio del server senza
                 // generare un errore AVPlayer: non lasciare il riquadro fermo.
                 startStream()
@@ -326,6 +330,7 @@ private struct CameraTile: View {
                 stalledTicks = 0
                 return
             }
+            if streamReady && player.rate == 0 { player.playImmediately(atRate: 1) }
             stalledTicks += 1
             // in avvio si aspetta il primo fotogramma fino a 15 s (la camera manda un'immagine completa ogni 4 s):
             // ripartire prima ricomincia da zero e il live non arriva mai; una volta partito, 6 s di blocco bastano
@@ -372,22 +377,19 @@ private struct CameraTile: View {
         // il video parte subito; il controllo sulla telecamera gira in parallelo (prima si aspettava il controllo)
         if live {
             player.isMuted = store.gridAudioCameraId != camera.id
-            player.replaceCurrentItem(with: AVPlayerItem(url: url))
-            player.play()
+            player.replaceCurrentItem(with: fastLiveItem(url))
+            player.playImmediately(atRate: 1)
+        }
+        streamDown = false
+        if live {
+            streamUp = true
+            return
         }
         Task {
-            // il registratore risponde con una scaletta vuota quando non raggiunge la telecamera
             let available = await store.liveAvailable(url)
             guard attempt == streamAttempt else { return }
-            if available == false {
-                player.pause()
-                player.replaceCurrentItem(with: nil)
-                streamDown = true
-                store.requestReconnect()
-                return
-            }
-            streamDown = false
-            streamUp = true
+            streamDown = available == false
+            streamUp = !streamDown
         }
     }
 }
@@ -572,7 +574,11 @@ struct CameraDetailView: View {
                 if downTicks >= 1 { downTicks = 0; start() }
                 return
             }
-            if player.currentItem == nil {
+            if player.currentItem?.status == .failed {
+                store.requestReconnect()
+                streamMode = streamMode == 2 ? 0 : (store.baseURL?.port == 8766 ? 2 : streamMode + 1)
+            }
+            if player.currentItem == nil || player.currentItem?.status == .failed {
                 // Dopo un riavvio di Home Assistant l'HLS precedente può essere
                 // rimosso senza error callback: ricollega anche da qui.
                 start()
@@ -584,6 +590,7 @@ struct CameraDetailView: View {
                 stalledTicks = 0
                 return
             }
+            if streamReady && player.rate == 0 { player.playImmediately(atRate: 1) }
             stalledTicks += 1
             // in avvio si aspetta il primo fotogramma fino a 15 s (la camera manda un'immagine completa ogni 4 s):
             // ripartire prima ricomincia da zero e il live non arriva mai; una volta partito, 6 s di blocco bastano
@@ -735,25 +742,11 @@ struct CameraDetailView: View {
         downTicks = 0
         streamMessage = streamMode == 1 ? "Provo il profilo ONVIF leggero…" :
                         streamMode == 2 ? "Provo il formato video alternativo…" : ""
-        let attempt = streamAttempt
-        // il video parte subito; il controllo sulla telecamera gira in parallelo
-        player.replaceCurrentItem(with: AVPlayerItem(url: url))
+        player.replaceCurrentItem(with: fastLiveItem(url))
         player.isMuted = !audioOn
-        player.play()
-        Task {
-            // il registratore risponde con una scaletta vuota quando non raggiunge la telecamera
-            let available = await store.liveAvailable(url)
-            guard attempt == streamAttempt else { return }
-            if available == false {
-                player.pause()
-                player.replaceCurrentItem(with: nil)
-                streamDown = true
-                store.requestReconnect()
-                return
-            }
-            streamDown = false
-            streamUp = true
-        }
+        player.playImmediately(atRate: 1)
+        streamDown = false
+        streamUp = true
     }
 
     private func viewerTileLabel(_ title: String, symbol: String, active: Bool = false, activeColor: Color = Theme.accent) -> some View {
