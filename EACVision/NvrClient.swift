@@ -105,6 +105,7 @@ struct NvrNoiseLevel: Decodable {
 }
 
 struct NvrEvent: Identifiable, Decodable {
+    let zones_only: Bool?
     let id: String
     let cam: String
     let camName: String
@@ -128,6 +129,7 @@ struct LiveCameraRequest: Hashable {
 }
 
 struct NotifyChoice: Codable {
+    let zone_alerts: Bool?
     let enabled: Bool
     let labels: [String]
 }
@@ -222,6 +224,11 @@ final class NvrStore: ObservableObject {
     private var seenDetectionIds: Set<String> = []
     private var detectionScanDone = false
 
+    var zoneAlerts: Bool {
+        get { UserDefaults.standard.bool(forKey: "eac-zone-alerts") }
+        set { UserDefaults.standard.set(newValue, forKey: "eac-zone-alerts") }
+    }
+
     var inAppNotify: Bool {
         get { UserDefaults.standard.object(forKey: "eac-inapp-notify") as? Bool ?? true }
         set { UserDefaults.standard.set(newValue, forKey: "eac-inapp-notify") }
@@ -251,7 +258,7 @@ final class NvrStore: ObservableObject {
     }
 
     private func pollDetections() async {
-        guard connected, inAppNotify, baseURL != nil else { return }
+        guard connected, (inAppNotify || zoneAlerts), baseURL != nil else { return }
         do {
             let events = try await events(limit: 5)
             if !detectionScanDone {
@@ -260,7 +267,9 @@ final class NvrStore: ObservableObject {
                 seenDetectionIds = Set(events.map(\.id))
                 return
             }
-            guard let newest = events.first,
+            guard let newest = events.first(where: { event in
+                !seenDetectionIds.contains(event.id) && (event.zones_only == true ? event.label == "persona" : inAppNotify)
+            }),
                   !seenDetectionIds.contains(newest.id),
                   newest.start > Date().timeIntervalSince1970 * 1000 - 60_000 else { return }
             seenDetectionIds.insert(newest.id)
@@ -676,8 +685,8 @@ final class NvrStore: ObservableObject {
         try await post("/eacnvr/ai/config", body: changes)
     }
 
-    func saveNotify(target: String, enabled: Bool, labels: [String]) async throws -> NotifySettings {
-        try await post("/eacnvr/notify", body: ["target": target, "enabled": enabled, "labels": labels])
+    func saveNotify(target: String, enabled: Bool, zoneAlerts: Bool, labels: [String]) async throws -> NotifySettings {
+        try await post("/eacnvr/notify", body: ["target": target, "enabled": enabled, "zone_alerts": zoneAlerts, "labels": labels])
     }
 
     func testNotify(target: String) async throws {

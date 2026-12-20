@@ -1609,6 +1609,8 @@ struct NotificationsSettingsView: View {
     @State private var targets: [String] = []
     @State private var supportedLabels: [String] = []
     @State private var subscriptions: [String: NotifyChoice] = [:]
+    @State private var zonePush = false
+    @AppStorage("eac-zone-alerts") private var zoneAlerts = false
     @State private var target = ""
     @State private var enabled = false
     @State private var person = true
@@ -1625,6 +1627,7 @@ struct NotificationsSettingsView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("Mentre EAC Vision è aperta: banner in alto con la foto del rilevamento (persona, veicolo, animale o movimento); lo tocchi e si apre il live di quella telecamera.")
                             .foregroundStyle(Theme.dim)
+                        Toggle("Persone con Solo zone anche ad avvisi spenti", isOn: $zoneAlerts)
                         Toggle("Notifiche in app", isOn: Binding(
                             get: { store.inAppNotify },
                             set: { store.inAppNotify = $0 }
@@ -1645,6 +1648,7 @@ struct NotificationsSettingsView: View {
                                 }
                             }.pickerStyle(.menu)
                             Toggle("Ricevi notifiche", isOn: $enabled)
+                            Toggle("Persone con Solo zone anche a notifiche spente", isOn: $zonePush)
                             if supportedLabels.contains("persona") { Toggle("Persone", isOn: $person) }
                             if supportedLabels.contains("animale") { Toggle("Animali", isOn: $animal) }
                             if supportedLabels.contains("veicolo") { Toggle("Veicoli", isOn: $vehicle) }
@@ -1669,6 +1673,7 @@ struct NotificationsSettingsView: View {
         .task { await load() }
         .onChange(of: target) { _, value in
             let choice = subscriptions[value]
+            zonePush = choice?.zone_alerts ?? false
             enabled = choice?.enabled ?? false
             person = choice?.labels.contains("persona") ?? true
             animal = choice?.labels.contains("animale") ?? true
@@ -1692,7 +1697,7 @@ struct NotificationsSettingsView: View {
     private func save() async {
         busy = true
         do {
-            let updated = try await store.saveNotify(target: target, enabled: enabled, labels: selectedLabels)
+            let updated = try await store.saveNotify(target: target, enabled: enabled, zoneAlerts: zonePush, labels: selectedLabels)
             subscriptions = updated.subscriptions
             UserDefaults.standard.set(target, forKey: "notify-device")
             status = "Impostazioni salvate"

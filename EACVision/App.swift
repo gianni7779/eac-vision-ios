@@ -100,6 +100,7 @@ struct DetectionBanner: View {
     }
 
     private var label: String {
+        if event.zones_only == true { return "Possibile intrusione" }
         switch event.label {
         case "persona": return "Persona rilevata"
         case "veicolo": return "Veicolo rilevato"
