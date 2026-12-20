@@ -140,7 +140,6 @@ struct NotifySettings: Decodable {
 
 struct AICameraState: Decodable {
     let zone: [Double]?
-    let zone_enabled: Bool?
     let name: String
     let detect: Bool
     let sensitivity: Int
@@ -151,6 +150,7 @@ struct AICameraState: Decodable {
 }
 
 struct AIState: Decodable {
+    let zonesOnly: Bool?
     let enabled: Bool
     let available: Bool
     let maxCameras: Int
@@ -161,6 +161,7 @@ struct AIState: Decodable {
     let cams: [String: AICameraState]
 
     enum CodingKeys: String, CodingKey {
+        case zonesOnly = "zones_only"
         case enabled, available, latency, cams
         case maxCameras = "max_cameras"
         case latencyNeeded = "latency_needed"

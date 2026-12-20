@@ -17,6 +17,14 @@ struct AISettingsView: View {
                         Text("Impostazioni del registratore: le modifiche valgono anche per le altre app collegate.")
                             .foregroundStyle(Theme.dim)
                         if let state {
+                            if let active = state.zonesOnly {
+                                Toggle("Solo zone AI", isOn: Binding(
+                                    get: { active },
+                                    set: { value in Task { await saveZones(value) } }
+                                )).disabled(busy)
+                                Text("Per tutte le telecamere e tutti i dispositivi. Zone configurate: \(state.cams.values.filter { $0.zone?.count == 4 }.count)")
+                                    .foregroundStyle(Theme.dim).font(.footnote)
+                            }
                             Toggle("Attiva rilevamento AI", isOn: $enabled)
                             Stepper("Telecamere analizzate insieme: \(maxCameras)", value: $maxCameras, in: 1...16)
                             // con il registratore che mette a posto da solo l'orario delle telecamere la correzione a mano non c'è
@@ -56,7 +64,15 @@ struct AISettingsView: View {
         }
         .background { Theme.background.ignoresSafeArea() }
         .navigationTitle("Rilevamento AI")
-        .task { await load() }
+        .task {
+            await load()
+            while !Task.isCancelled {
+                do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { break }
+                if !busy, let current = try? await store.aiSettings(), !busy, current.zonesOnly != state?.zonesOnly {
+                    state = current
+                }
+            }
+        }
         .refreshable { await load() }
     }
 
@@ -68,6 +84,18 @@ struct AISettingsView: View {
             maxCameras = loaded.maxCameras
             latency = loaded.latency
             message = ""
+        } catch {
+            message = "Errore: \(error.localizedDescription)"
+        }
+    }
+
+    private func saveZones(_ active: Bool) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            state = try await store.saveAISettings(["zones_only": active])
+            message = active ? "Solo zone AI attivo" : "Filtro zone disattivato"
         } catch {
             message = "Errore: \(error.localizedDescription)"
         }
@@ -122,19 +150,6 @@ private struct AICameraSettingsCard: View {
                     Text(setting.watching ? "Analisi in corso" : "In attesa del flusso video")
                         .foregroundStyle(Theme.dim).font(.footnote)
                 }
-                if let active = setting.zone_enabled {
-                    if setting.zone?.count == 4 {
-                        Toggle("Solo nella zona", isOn: Binding(
-                            get: { active },
-                            set: { value in Task { await saveZone(value) } }
-                        )).disabled(busy)
-                        Text("La modifica è immediata e vale su tutti i dispositivi.")
-                            .foregroundStyle(Theme.dim).font(.footnote)
-                    } else {
-                        Text("Disegna la zona sul server per attivarla qui.")
-                            .foregroundStyle(Theme.dim).font(.footnote)
-                    }
-                }
                 Toggle("Rileva", isOn: $detect)
                 Toggle("Persone", isOn: $person)
                 Toggle("Animali", isOn: $animal)
@@ -153,18 +168,6 @@ private struct AICameraSettingsCard: View {
                         .foregroundStyle(message.hasPrefix("Errore") ? Color.orange : Color.green)
                 }
             }
-        }
-    }
-
-    private func saveZone(_ active: Bool) async {
-        guard !busy else { return }
-        busy = true
-        defer { busy = false }
-        do {
-            try await save(["cam": cameraId, "zone_enabled": active])
-            message = active ? "Filtro zona attivo" : "Filtro zona disattivato"
-        } catch {
-            message = "Errore: \(error.localizedDescription)"
         }
     }
 
