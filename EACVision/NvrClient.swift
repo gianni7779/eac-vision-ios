@@ -139,6 +139,8 @@ struct NotifySettings: Decodable {
 }
 
 struct AICameraState: Decodable {
+    let zone: [Double]?
+    let zone_enabled: Bool?
     let name: String
     let detect: Bool
     let sensitivity: Int

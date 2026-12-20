@@ -122,6 +122,19 @@ private struct AICameraSettingsCard: View {
                     Text(setting.watching ? "Analisi in corso" : "In attesa del flusso video")
                         .foregroundStyle(Theme.dim).font(.footnote)
                 }
+                if let active = setting.zone_enabled {
+                    if setting.zone?.count == 4 {
+                        Toggle("Solo nella zona", isOn: Binding(
+                            get: { active },
+                            set: { value in Task { await saveZone(value) } }
+                        )).disabled(busy)
+                        Text("La modifica è immediata e vale su tutti i dispositivi.")
+                            .foregroundStyle(Theme.dim).font(.footnote)
+                    } else {
+                        Text("Disegna la zona sul server per attivarla qui.")
+                            .foregroundStyle(Theme.dim).font(.footnote)
+                    }
+                }
                 Toggle("Rileva", isOn: $detect)
                 Toggle("Persone", isOn: $person)
                 Toggle("Animali", isOn: $animal)
@@ -140,6 +153,18 @@ private struct AICameraSettingsCard: View {
                         .foregroundStyle(message.hasPrefix("Errore") ? Color.orange : Color.green)
                 }
             }
+        }
+    }
+
+    private func saveZone(_ active: Bool) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            try await save(["cam": cameraId, "zone_enabled": active])
+            message = active ? "Filtro zona attivo" : "Filtro zona disattivato"
+        } catch {
+            message = "Errore: \(error.localizedDescription)"
         }
     }
 
