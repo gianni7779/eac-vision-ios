@@ -4,6 +4,50 @@ import Photos
 import SwiftUI
 import UIKit
 
+private struct QuickZones: View {
+    @EnvironmentObject private var store: NvrStore
+    @State private var failure = false
+    var body: some View {
+        Group {
+            if let active = store.quickZones, store.baseURL?.port != 8766 {
+                Button {
+                    Task {
+                        do { try await store.applyQuickZones(!active) }
+                        catch { failure = true; await store.readQuickZones() }
+                    }
+                } label: {
+                    Label(store.changingZones ? "Attendi…" : (active ? "Disattiva Solo zone" : "Attiva Solo zone"),
+                          systemImage: active ? "checkmark.shield.fill" : "shield")
+                        .font(.caption.bold()).lineLimit(1).fixedSize()
+                        .padding(.horizontal, 12).frame(height: 40)
+                        .foregroundStyle(active ? Color.black : Color.white)
+                        .background(active ? Color.orange : Theme.panel2, in: Capsule())
+                }
+                .buttonStyle(PressableButtonStyle())
+                .disabled(store.changingZones)
+                .accessibilityHint("Cambia il filtro su tutte le telecamere e tutti i dispositivi")
+            } else {
+                Color.clear.frame(width: 0, height: 0)
+            }
+        }
+        .alert("Cambio Solo zone non confermato", isPresented: $failure) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+}
+
+private struct QuickZonesRefresh: ViewModifier {
+    @EnvironmentObject private var store: NvrStore
+    func body(content: Content) -> some View {
+        content.task(id: store.baseURL) {
+            while !Task.isCancelled {
+                if UIApplication.shared.applicationState == .active { await store.readQuickZones() }
+                do { try await Task.sleep(nanoseconds: 5_000_000_000) } catch { break }
+            }
+        }
+    }
+}
+
 struct CamerasView: View {
     @EnvironmentObject private var store: NvrStore
     @State private var openedCamera: NvrCamera?
@@ -18,7 +62,7 @@ struct CamerasView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            header.modifier(QuickZonesRefresh())
             if !store.error.isEmpty {
                 errorBanner
             }
@@ -167,6 +211,7 @@ struct CamerasView: View {
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
+                    QuickZones()
                     Menu {
                         ForEach(store.availableViews) { view in
                             Button(view.name, systemImage: view.id == store.selectedViewId ? "checkmark" : "square.grid.2x2") {
@@ -489,7 +534,7 @@ struct CameraDetailView: View {
             }
             if controlsVisible {
                 VStack {
-                    topBar
+                    topBar.modifier(QuickZonesRefresh())
                     if !streamReady && !offline {
                         Text(streamMessage.isEmpty ? "Collegamento al live… Anteprima disponibile." : streamMessage)
                             .font(.caption).foregroundStyle(.white)
@@ -627,6 +672,7 @@ struct CameraDetailView: View {
 
     private var controlsPanel: some View {
         VStack(spacing: 9) {
+            QuickZones()
             if ptzMode {
                 // modalità PTZ: sul video restano solo il pad e il pulsante per chiuderlo, trasparenti
                 VStack(spacing: 6) {

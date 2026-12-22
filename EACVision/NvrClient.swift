@@ -584,6 +584,8 @@ final class NvrStore: ObservableObject {
         allCameras = []
         availableViews = []
         detection = nil
+        quickZones = nil
+        zoneRevision += 1
         inboxKey = ""
         inbox = AlertInbox()
         KeyStore.save("")
@@ -729,6 +731,29 @@ final class NvrStore: ObservableObject {
     }
 
     func notifySettings() async throws -> NotifySettings { try await fetch("/eacnvr/notify") }
+
+    @Published private(set) var quickZones: Bool?
+    @Published private(set) var changingZones = false
+    private var zoneRevision = 0
+
+    func readQuickZones() async {
+        guard connected, let base = baseURL, base.port != 8766, !changingZones else { return }
+        let revision = zoneRevision
+        let result = try? await aiSettings()
+        guard baseURL == base, revision == zoneRevision, !changingZones, !Task.isCancelled else { return }
+        quickZones = result?.zonesOnly
+    }
+
+    func applyQuickZones(_ enabled: Bool) async throws {
+        guard !changingZones, connected, let base = baseURL else { return }
+        changingZones = true
+        zoneRevision += 1
+        defer { changingZones = false }
+        let updated = try await saveAISettings(["zones_only": enabled])
+        guard baseURL == base else { return }
+        quickZones = updated.zonesOnly
+        guard quickZones == enabled else { throw NvrError(message: "Il server non ha confermato il cambio.") }
+    }
 
     func aiSettings() async throws -> AIState { try await fetch("/eacnvr/state") }
 
