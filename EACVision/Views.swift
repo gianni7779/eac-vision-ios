@@ -1636,7 +1636,7 @@ struct NotificationsSettingsView: View {
                 }
                 SectionCard(title: "AVVISI SUL TELEFONO", symbol: "bell.badge.fill") {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("EAC Vision invia gli avvisi tramite Home Assistant Companion anche quando EAC Vision è chiusa. Scegli questo iPhone e attiva i tipi di rilevamento disponibili.")
+                        Text("EAC Vision invia gli avvisi tramite Home Assistant Companion anche quando EAC Vision è chiusa. Seleziona questo iPhone. Per gli eventi affidati a Companion non viene mostrato anche il banner interno.")
                             .foregroundStyle(Theme.dim)
                         if targets.isEmpty {
                             Text("Nessun dispositivo Companion disponibile. Controlla che l'app Home Assistant sia collegata e abbia il permesso di mostrare notifiche.")

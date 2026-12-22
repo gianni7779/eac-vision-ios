@@ -51,7 +51,7 @@ struct RootView: View {
                         DetectionBanner(event: event) {
                             withAnimation { store.openDetection() }
                         } onClose: {
-                            withAnimation { store.detection = nil }
+                            withAnimation { store.dismissDetection() }
                         }
                         .padding(.horizontal, 12)
                         .padding(.top, 4)

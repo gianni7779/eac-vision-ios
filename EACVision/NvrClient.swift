@@ -1,6 +1,7 @@
 import Foundation
 import Security
 import SwiftUI
+import UIKit
 
 struct NvrCamera: Identifiable, Decodable, Hashable {
     let id: String
@@ -104,7 +105,9 @@ struct NvrNoiseLevel: Decodable {
     }
 }
 
-struct NvrEvent: Identifiable, Decodable {
+struct NvrEvent: Identifiable, Codable {
+    let seq: Int64?
+    let companion: Bool?
     let zones_only: Bool?
     let id: String
     let cam: String
@@ -221,8 +224,13 @@ final class NvrStore: ObservableObject {
     private(set) var key = KeyStore.read()
     private var detectionTask: Task<Void, Never>?
     private var reconnectTask: Task<Void, Never>?
-    private var seenDetectionIds: Set<String> = []
-    private var detectionScanDone = false
+    private struct AlertInbox: Codable {
+        var cursor: Int64 = 0
+        var waiting: [NvrEvent] = []
+        var legacy: [String] = []
+    }
+    private var inbox = AlertInbox()
+    private var inboxKey = ""
 
     var zoneAlerts: Bool {
         get { UserDefaults.standard.bool(forKey: "eac-zone-alerts") }
@@ -251,44 +259,87 @@ final class NvrStore: ObservableObject {
         guard detectionTask == nil else { return }
         detectionTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 8_000_000_000)
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
                 await self?.pollDetections()
             }
         }
     }
 
-    private func pollDetections() async {
-        guard connected, (inAppNotify || zoneAlerts), baseURL != nil else { return }
-        do {
-            let events = try await events(limit: 5)
-            if !detectionScanDone {
-                // primo giro: si segna tutto senza mostrare banner di eventi vecchi
-                detectionScanDone = true
-                seenDetectionIds = Set(events.map(\.id))
-                return
-            }
-            guard let newest = events.first(where: { event in
-                !seenDetectionIds.contains(event.id) && (event.zones_only == true ? event.label == "persona" : inAppNotify)
-            }),
-                  !seenDetectionIds.contains(newest.id),
-                  newest.start > Date().timeIntervalSince1970 * 1000 - 60_000 else { return }
-            seenDetectionIds.insert(newest.id)
-            withAnimation { detection = newest }
+    private func persistInbox() {
+        guard !inboxKey.isEmpty, let data = try? JSONEncoder().encode(inbox) else { return }
+        UserDefaults.standard.set(data, forKey: inboxKey)
+    }
+
+    private func showNextDetection() {
+        guard UIApplication.shared.applicationState == .active, detection == nil else { return }
+        while !inbox.waiting.isEmpty {
+            let item = inbox.waiting.removeFirst()
+            persistInbox()
+            guard item.zones_only == true ? (item.label == "persona" && (inAppNotify || zoneAlerts)) : inAppNotify else { continue }
+            withAnimation { detection = item }
             Task { [weak self] in
-                try? await Task.sleep(nanoseconds: 10_000_000_000)
-                if self?.detection?.id == newest.id { self?.detection = nil }
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                if self?.detection?.id == item.id { self?.dismissDetection() }
             }
-        } catch {
-            // il registratore non offre gli eventi (versione senza AI): si riprova più tardi
+            break
         }
     }
+
+    func dismissDetection() {
+        detection = nil
+        showNextDetection()
+    }
+
+    private func pollDetections() async {
+        guard connected, let base = baseURL, UIApplication.shared.applicationState == .active else { return }
+        let storageKey = "eac-alerts48-" + base.absoluteString
+        if inboxKey != storageKey {
+            inboxKey = storageKey
+            detection = nil
+            let data = UserDefaults.standard.data(forKey: storageKey) ?? Data()
+            inbox = (try? JSONDecoder().decode(AlertInbox.self, from: data)) ?? AlertInbox()
+        }
+        showNextDetection()
+        let device = UserDefaults.standard.string(forKey: "notify-device") ?? ""
+        do {
+            for _ in 0..<10 {
+                let items: [NvrEvent] = try await fetch("/eacnvr/events", query: [
+                    URLQueryItem(name: "limit", value: "100"),
+                    URLQueryItem(name: "after_seq", value: String(inbox.cursor)),
+                    URLQueryItem(name: "companion", value: device)
+                ])
+                guard connected, baseURL == base, storageKey == inboxKey else { return }
+                let previous = inbox.cursor
+                for item in items {
+                    if let seq = item.seq {
+                        guard seq > inbox.cursor else { continue }
+                        inbox.cursor = seq
+                    } else {
+                        guard !inbox.legacy.contains(item.id),
+                              item.start > Date().timeIntervalSince1970 * 1000 - 60000 else { continue }
+                        inbox.legacy.append(item.id)
+                        if inbox.legacy.count > 500 { inbox.legacy.removeFirst() }
+                    }
+                    guard item.companion != true else { continue }
+                    let eligible = item.zones_only == true ? (item.label == "persona" && (inAppNotify || zoneAlerts)) : inAppNotify
+                    if eligible { inbox.waiting.append(item) }
+                }
+                if !items.isEmpty { persistInbox() }
+                showNextDetection()
+                if items.count < 100 || previous == inbox.cursor { break }
+            }
+        } catch {
+            // Resume from the last saved page on reconnect.
+        }
+    }
+
 
     /// Il tocco sul banner: apre il live della telecamera del rilevamento.
     func openDetection() {
         guard let ev = detection else { return }
         pendingLiveCamera = LiveCameraRequest(cameraId: ev.cam)
         selectedTab = .live
-        detection = nil
+        dismissDetection()
     }
 
     /// Controlla il server senza chiudere la vista live dopo un riavvio.
@@ -533,8 +584,8 @@ final class NvrStore: ObservableObject {
         allCameras = []
         availableViews = []
         detection = nil
-        detectionScanDone = false
-        seenDetectionIds.removeAll()
+        inboxKey = ""
+        inbox = AlertInbox()
         KeyStore.save("")
         UserDefaults.standard.removeObject(forKey: "nvr-address")
         UserDefaults.standard.removeObject(forKey: "nvr-base-url")
