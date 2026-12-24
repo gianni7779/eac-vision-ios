@@ -92,7 +92,7 @@ struct CameraSettingsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(s.name).foregroundStyle(.white)
                         if !s.available { Text("Non disponibile ora").font(.caption).foregroundStyle(Theme.dim) }
-                        else if isBusy { Text("Invio…").font(.caption).foregroundStyle(Theme.dim) }
+                        else if isBusy { Text("Invioâ€¦").font(.caption).foregroundStyle(Theme.dim) }
                         else if s.kind == "siren" { Text("Suona sulla telecamera").font(.caption).foregroundStyle(Theme.dim) }
                     }
                 }
@@ -111,7 +111,7 @@ struct CameraSettingsView: View {
                     }
                 } label: {
                     HStack(spacing: 4) {
-                        Text(isBusy ? "Invio…" : title(s.state)).lineLimit(1)
+                        Text(isBusy ? "Invioâ€¦" : title(s.state)).lineLimit(1)
                         Image(systemName: "chevron.down").font(.caption)
                     }
                     .font(.subheadline).foregroundStyle(Theme.accentSoft)
@@ -126,7 +126,7 @@ struct CameraSettingsView: View {
             HStack {
                 Text(s.name).foregroundStyle(.white)
                 Spacer()
-                Button(isBusy ? "Invio…" : "Esegui") { confirm = s }
+                Button(isBusy ? "Invioâ€¦" : "Esegui") { confirm = s }
                     .buttonStyle(.bordered).tint(Theme.accentSoft).disabled(isBusy)
             }
         default:
@@ -187,7 +187,7 @@ private struct NumberRow: View {
             HStack {
                 Text(setting.name).foregroundStyle(.white)
                 Spacer()
-                Text(busy ? "Invio…" : text(value, step) + ((setting.unit ?? "").isEmpty ? "" : " " + (setting.unit ?? "")))
+                Text(busy ? "Invioâ€¦" : text(value, step) + ((setting.unit ?? "").isEmpty ? "" : " " + (setting.unit ?? "")))
                     .font(.subheadline).foregroundStyle(Theme.accentSoft)
             }
             if hi > lo {
@@ -257,6 +257,6 @@ final class TalkRecorder: ObservableObject {
     }
 
     private func restoreSession() {
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        VisionAudio.activate()
     }
 }
