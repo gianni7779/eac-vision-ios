@@ -4,18 +4,45 @@ import UIKit
 // Sistema di grafica condiviso da tutte le schermate EAC Vision.
 
 enum Theme {
-    // Colori del sito EAC (eactechnologies.it).
-    static let accent = Color(red: 26/255, green: 166/255, blue: 215/255)       // #1AA6D7
-    static let accentSoft = Color(red: 45/255, green: 212/255, blue: 255/255)   // #2DD4FF
-    static let bgTop = Color(red: 5/255, green: 11/255, blue: 20/255)           // #050B14
-    static let bgBottom = Color(red: 11/255, green: 24/255, blue: 40/255)       // #0B1828
-    static let panel = Color(red: 11/255, green: 24/255, blue: 40/255)          // #0B1828
-    static let panel2 = Color(red: 16/255, green: 34/255, blue: 58/255)         // #10223A
-    static let dim = Color(red: 138/255, green: 163/255, blue: 186/255)         // #8AA3BA
-    static let line = Color(red: 42/255, green: 74/255, blue: 106/255).opacity(0.6) // #2A4A6A
+    static let accent = Color(red: 0.06, green: 0.816, blue: 0.91)
+    static let accentSoft = Color(red: 0.52, green: 0.93, blue: 0.98)
+    static let bgTop = Color(red: 0.02, green: 0.18, blue: 0.25)
+    static let bgBottom = Color(red: 0.027, green: 0.098, blue: 0.173)
+    static let panel = Color(red: 0.05, green: 0.13, blue: 0.205).opacity(0.86)
+    static let panel2 = Color(red: 0.145, green: 0.235, blue: 0.33).opacity(0.78)
+    static let dim = Color(red: 0.745, green: 0.827, blue: 0.898)
+    static let line = Color.white.opacity(0.19)
+    static let glass = LinearGradient(colors: [.white.opacity(0.15), .white.opacity(0.045)],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing)
+    static var background: some View {
+        ZStack {
+            LinearGradient(colors: [bgTop, bgBottom, bgTop], startPoint: .topLeading, endPoint: .bottomTrailing)
+            RadialGradient(colors: [Color(red: 0.15, green: 0.54, blue: 0.62), .clear],
+                           center: .topLeading, startRadius: 0, endRadius: 340)
+            RadialGradient(colors: [Color(red: 0.16, green: 0.36, blue: 0.60).opacity(0.86), .clear],
+                           center: UnitPoint(x: 1.05, y: 0.34), startRadius: 0, endRadius: 300)
+            RadialGradient(colors: [Color(red: 0.02, green: 0.46, blue: 0.49), .clear],
+                           center: .bottomTrailing, startRadius: 0, endRadius: 350)
+        }.allowsHitTesting(false)
+    }
+}
 
-    static var background: LinearGradient {
-        LinearGradient(colors: [bgTop, bgBottom], startPoint: .top, endPoint: .bottom)
+struct OceanHeading: View {
+    let category: String
+    let title: String
+    let symbol: String
+    var body: some View {
+        HStack(spacing: 11) {
+            Image(systemName: symbol).font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(Theme.accentSoft).frame(width: 42, height: 42)
+                .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14))
+                .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(category.uppercased()).font(.system(size: 10, weight: .bold)).tracking(1.6)
+                    .foregroundStyle(Theme.accentSoft).lineLimit(1)
+                Text(title).font(.system(size: 23, weight: .bold)).lineLimit(1).minimumScaleFactor(0.72)
+            }
+        }.accessibilityElement(children: .combine)
     }
 }
 
@@ -50,12 +77,11 @@ struct Chip: View {
 
     private var label: some View {
         Label(title, systemImage: symbol)
-            .font(.system(size: 13, weight: .semibold))
-            .foregroundStyle(selected ? Color.white : Theme.dim)
-            .padding(.horizontal, 12).padding(.vertical, 9)
-            .background(selected ? Theme.accent.opacity(0.3) : Theme.panel2,
-                        in: RoundedRectangle(cornerRadius: 11))
-            .overlay(RoundedRectangle(cornerRadius: 11).stroke(selected ? Theme.accent : Theme.line))
+            .font(.system(size: 13, weight: .semibold)).lineLimit(1)
+            .foregroundStyle(selected ? Theme.bgBottom : Color.white)
+            .padding(.horizontal, 13).frame(minHeight: 42)
+            .background(selected ? Theme.accent : Theme.panel, in: Capsule())
+            .overlay(Capsule().stroke(selected ? Theme.accentSoft : Theme.line))
     }
 }
 
@@ -67,13 +93,18 @@ struct SectionCard<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Label(title, systemImage: symbol)
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(Theme.accent)
+                .font(.system(size: 12, weight: .bold)).tracking(0.7)
+                .foregroundStyle(Theme.accentSoft)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 14).padding(.vertical, 12)
+                .background(Theme.glass)
+                .padding(.horizontal, -14).padding(.top, -14)
             content()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: 18))
+        .clipShape(RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.line))
     }
 }

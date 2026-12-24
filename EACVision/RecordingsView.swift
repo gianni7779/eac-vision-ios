@@ -134,11 +134,7 @@ struct RecordingsView: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            Image("EACLogo").resizable().scaledToFit().frame(width: 44, height: 44)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("EAC VISION").font(.system(size: 10, weight: .bold)).tracking(2).foregroundStyle(Theme.accentSoft)
-                Text("Registrazioni").font(.system(size: 27, weight: .bold, design: .rounded))
-            }
+            OceanHeading(category: "EAC Vision  /  Archivio", title: "Registrazioni", symbol: "clock.arrow.circlepath")
             Spacer()
             Button { Task { await store.refreshCameras(); await loadDays() } } label: {
                 Image(systemName: "arrow.clockwise")
@@ -442,6 +438,7 @@ struct RecordingsView: View {
             .tint(Theme.accentSoft)
         }
         .padding(14)
+        .background(Theme.glass, in: RoundedRectangle(cornerRadius: 18))
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.line))
     }
@@ -525,6 +522,7 @@ struct RecordingsView: View {
             }
         }
         .padding(15)
+        .background(Theme.glass, in: RoundedRectangle(cornerRadius: 18))
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.line))
     }
@@ -662,6 +660,7 @@ struct RecordingsView: View {
             }
         }
         .padding(15)
+        .background(Theme.glass, in: RoundedRectangle(cornerRadius: 18))
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.line))
     }

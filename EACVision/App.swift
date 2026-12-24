@@ -1,9 +1,25 @@
 import SwiftUI
+import UIKit
 
 @main
 struct EACVisionApp: App {
     @StateObject private var store = NvrStore()
     @AppStorage("eac-local-mode") private var localMode = false
+
+    init() {
+        let appearance = UITabBarAppearance()
+        appearance.configureWithOpaqueBackground()
+        appearance.backgroundColor = UIColor(red: 0.04, green: 0.115, blue: 0.18, alpha: 1)
+        appearance.shadowColor = UIColor.white.withAlphaComponent(0.17)
+        for item in [appearance.stackedLayoutAppearance, appearance.inlineLayoutAppearance, appearance.compactInlineLayoutAppearance] {
+            item.normal.iconColor = UIColor(Theme.dim)
+            item.normal.titleTextAttributes = [.foregroundColor: UIColor(Theme.dim)]
+            item.selected.iconColor = UIColor(Theme.accent)
+            item.selected.titleTextAttributes = [.foregroundColor: UIColor(Theme.accent)]
+        }
+        UITabBar.appearance().standardAppearance = appearance
+        UITabBar.appearance().scrollEdgeAppearance = appearance
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -34,13 +50,13 @@ struct RootView: View {
             } else if store.connected {
                 TabView(selection: $store.selectedTab) {
                     NavigationStack { CamerasView() }
-                        .tabItem { Label("Live", systemImage: "square.grid.2x2.fill") }
+                        .tabItem { Label("Telecamere", systemImage: "video.fill") }
                         .tag(AppTab.live)
                     NavigationStack { RecordingsView() }
-                        .tabItem { Label("Registrazioni", systemImage: "clock.arrow.circlepath") }
+                        .tabItem { Label("Archivio", systemImage: "clock.arrow.circlepath") }
                         .tag(AppTab.recordings)
                     NavigationStack { EventsView() }
-                        .tabItem { Label("Eventi", systemImage: "sparkles") }
+                        .tabItem { Label("Eventi", systemImage: "bell.badge.fill") }
                         .tag(AppTab.events)
                     NavigationStack { ConnectionView() }
                         .tabItem { Label("Impostazioni", systemImage: "gearshape.fill") }

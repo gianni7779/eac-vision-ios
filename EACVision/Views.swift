@@ -16,15 +16,17 @@ private struct QuickZones: View {
                         catch { failure = true; await store.readQuickZones() }
                     }
                 } label: {
-                    Label(store.changingZones ? "Attendi…" : (active ? "Disattiva Solo zone" : "Attiva Solo zone"),
+                    Label(store.changingZones ? "Attendi…" : (active ? "Solo zone · ON" : "Solo zone"),
                           systemImage: active ? "checkmark.shield.fill" : "shield")
                         .font(.caption.bold()).lineLimit(1).fixedSize()
                         .padding(.horizontal, 12).frame(height: 40)
                         .foregroundStyle(active ? Color.black : Color.white)
-                        .background(active ? Color.orange : Theme.panel2, in: Capsule())
+                        .background(active ? Theme.accent : Theme.panel, in: Capsule())
                 }
+                .overlay(Capsule().stroke(Theme.line))
                 .buttonStyle(PressableButtonStyle())
                 .disabled(store.changingZones)
+                .accessibilityLabel(active ? "Disattiva Solo zone" : "Attiva Solo zone")
                 .accessibilityHint("Cambia il filtro su tutte le telecamere e tutti i dispositivi")
             } else {
                 Color.clear.frame(width: 0, height: 0)
@@ -186,70 +188,61 @@ struct CamerasView: View {
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Image("EACLogo").resizable().scaledToFit().frame(width: 42, height: 42)
+        VStack(spacing: 10) {
+            HStack(spacing: 9) {
+                Image("EACLogo").resizable().scaledToFit().frame(width: 39, height: 39)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("EAC Vision").font(.system(size: 20, weight: .bold, design: .rounded)).foregroundStyle(.white)
-                    Text("Electronic Ascione Company").font(.system(size: 10)).foregroundStyle(Theme.dim)
+                    Text("EAC Vision").font(.system(size: 20, weight: .bold)).lineLimit(1).minimumScaleFactor(0.76)
+                    Text("\(store.cameras.count) TELECAMERE").font(.system(size: 10, weight: .bold))
+                        .tracking(1.1).foregroundStyle(Theme.accentSoft).lineLimit(1)
                 }
-                Spacer(minLength: 4)
-                if showClock {
-                    Text(Date.now, style: .time)
-                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(Theme.dim)
-                        .accessibilityLabel("Ora attuale")
-                }
-                headerButton("clock.arrow.circlepath") { store.selectedTab = .recordings }
+                Spacer(minLength: 0)
+                if showClock { Text(Date.now, style: .time).font(.caption.monospacedDigit()) }
                 headerButton("arrow.clockwise") { Task { await store.refreshCameras() } }
+                    .accessibilityLabel("Aggiorna telecamere")
                 Menu {
-                    Button("Registrazioni", systemImage: "clock.arrow.circlepath") { store.selectedTab = .recordings }
-                    Button("Eventi AI", systemImage: "sparkles") { store.selectedTab = .events }
-                    Button("Impostazioni", systemImage: "gearshape") { store.selectedTab = .settings }
-                } label: { headerIcon("line.3.horizontal") }
+                    Section("Vista") {
+                        ForEach(store.availableViews) { view in
+                            Button(view.name, systemImage: view.id == store.selectedViewId ? "checkmark" : "square.grid.2x2") {
+                                store.chooseView(view.id)
+                            }
+                        }
+                    }
+                    Section("Colonne") {
+                        ForEach(1...3, id: \.self) { cols in
+                            Button(cols == 1 ? "Una colonna" : "\(cols) colonne",
+                                   systemImage: cols == gridCols ? "checkmark" : "square.grid.2x2") { gridCols = cols }
+                        }
+                    }
+                    Button(reordering ? "Fine" : "Sposta telecamere", systemImage: "arrow.left.arrow.right") {
+                        reordering.toggle()
+                        moveSource = nil
+                    }
+                } label: { headerIcon("slider.horizontal.3") }
+                .accessibilityLabel("Vista, colonne e ordine")
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    QuickZones()
-                    Button { liveGrid.toggle() } label: {
+                    if reordering {
+                        Chip(title: "Fine", symbol: "checkmark", selected: true) { reordering = false; moveSource = nil }
+                    } else {
                         Chip(title: liveGrid ? "Anteprime" : "Live tutte",
-                             symbol: liveGrid ? "photo.on.rectangle" : "play.rectangle")
+                             symbol: liveGrid ? "photo.on.rectangle" : "play.fill", selected: true) { liveGrid.toggle() }
                     }
-                    .buttonStyle(PressableButtonStyle())
+                    QuickZones()
                     Menu {
                         ForEach(store.availableViews) { view in
                             Button(view.name, systemImage: view.id == store.selectedViewId ? "checkmark" : "square.grid.2x2") {
                                 store.chooseView(view.id)
                             }
                         }
-                    } label: {
-                        Chip(title: store.viewName, symbol: "square.grid.2x2")
-                    }
-                    if store.layoutName != "1+7" {
-                        Menu {
-                            ForEach(1...3, id: \.self) { cols in
-                                Button(cols == 1 ? "Una camera grande" : "\(cols) colonne",
-                                       systemImage: cols == 1 ? "rectangle" : (cols == 2 ? "square.grid.2x2" : "square.grid.3x3")) {
-                                    gridCols = cols
-                                }
-                            }
-                        } label: {
-                            Chip(title: "Griglia \(gridCols)", symbol: "slider.horizontal.3")
-                        }
-                    }
-                    Button {
-                        reordering.toggle()
-                        moveSource = nil
-                    } label: {
-                        Chip(title: reordering ? "Fine" : "Sposta", symbol: "arrow.left.arrow.right")
-                    }
-                    Chip(title: store.layoutName, symbol: "rectangle.grid.2x2")
-                }
-                .padding(.vertical, 2)
+                    } label: { Chip(title: store.viewName, symbol: "square.grid.2x2") }
+                }.padding(.vertical, 1)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(Theme.glass)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 
     private func headerButton(_ symbol: String, action: @escaping () -> Void) -> some View {
@@ -258,7 +251,7 @@ struct CamerasView: View {
 
     private func headerIcon(_ symbol: String) -> some View {
         Image(systemName: symbol).font(.system(size: 17, weight: .medium))
-            .foregroundStyle(.white).frame(width: 36, height: 34)
+            .foregroundStyle(.white).frame(width: 42, height: 42)
             .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line))
     }
@@ -286,7 +279,7 @@ struct CamerasView: View {
                     .font(.subheadline.bold())
                     .padding(.horizontal, 18).padding(.vertical, 11)
                     .background(Theme.accent, in: Capsule())
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Theme.bgBottom)
             }
             .buttonStyle(PressableButtonStyle())
         }
@@ -406,12 +399,13 @@ private struct CameraTile: View {
             if recordingBadge {
                 Circle().fill(.white).frame(width: 4, height: 4)
             }
-            Text(offline ? "OFFLINE" : (recordingBadge ? "REC" : (live && streamReady ? "LIVE" : "SNAP")))
+            Text(offline ? "OFFLINE" : (live && streamReady ? "LIVE" : "FOTO"))
         }
         .font(.system(size: 9, weight: .bold))
         .foregroundStyle(.white)
         .padding(.horizontal, 7).padding(.vertical, 4)
-        .background(recordingBadge ? Color.red.opacity(0.85) : Theme.accent.opacity(0.75), in: Capsule())
+        .background(Theme.bgBottom.opacity(0.86), in: Capsule())
+        .overlay(Capsule().stroke(Theme.line))
     }
 
     private var checkWanted: Bool { !camera.declaredOffline && live }
@@ -662,13 +656,30 @@ struct CameraDetailView: View {
                 .background(touring ? Color.green.opacity(0.65) : (offline ? Color.gray.opacity(0.6) : (activeCamera.recording == true ? Color.red.opacity(0.8) : Theme.accent.opacity(0.8))), in: Capsule())
         }
         .padding(10)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 16))
         .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.line))
+    }
+
+    private func headerArrow(_ step: Int, _ symbol: String, _ name: String) -> some View {
+        Button { switchCamera(step) } label: {
+            Image(systemName: symbol).font(.headline).frame(width: 46, height: 40)
+                .background(Theme.glass, in: Capsule())
+        }.foregroundStyle(.white).accessibilityLabel(name)
     }
 
     private var controlsPanel: some View {
         VStack(spacing: 9) {
-            QuickZones()
+            HStack {
+                if store.cameras.count > 1 {
+                    headerArrow(-1, "chevron.left", "Precedente")
+                }
+                Spacer()
+                QuickZones()
+                Spacer()
+                if store.cameras.count > 1 {
+                    headerArrow(1, "chevron.right", "Successiva")
+                }
+            }
             if ptzMode {
                 // modalità PTZ: sul video restano solo il pad e il pulsante per chiuderlo, trasparenti
                 VStack(spacing: 6) {
@@ -713,7 +724,7 @@ struct CameraDetailView: View {
                 }
                 HStack(spacing: 8) {
                     if !offline {
-                        viewerTile(audioOn ? "Audio acceso" : "Audio", symbol: audioOn ? "speaker.wave.2.fill" : "speaker.slash") {
+                        viewerTile(audioOn ? "Audio acceso" : "Audio", symbol: audioOn ? "speaker.wave.2.fill" : "speaker.slash", active: audioOn) {
                             audioOn.toggle(); player.isMuted = !audioOn
                         }
                         viewerTile(savingPhoto ? "Foto…" : "Foto", symbol: "camera.fill") {
@@ -724,26 +735,20 @@ struct CameraDetailView: View {
                     NavigationLink {
                         RecordingsView(inStack: true, initialCameraId: activeCamera.id)
                     } label: {
-                        viewerTileLabel("Registrazioni", symbol: "clock.arrow.circlepath")
+                        viewerTileLabel("Archivio", symbol: "clock.arrow.circlepath")
                     }.buttonStyle(.plain)
-                    if store.cameras.count > 1 {
-                        viewerTile(touring ? "Ferma ronda" : "Ronda", symbol: touring ? "stop.fill" : "play.square.stack.fill", active: touring) {
-                            touring.toggle(); tourCountdown = tourSeconds
-                            if touring { controlsVisible = false; audioOn = false; player.isMuted = true }
-                        }
-                    }
-                }
-                HStack(spacing: 8) {
-                    if store.cameras.count > 1 {
-                        viewerTile("Precedente", symbol: "chevron.left") { switchCamera(-1) }
-                        viewerTile("Successiva", symbol: "chevron.right") { switchCamera(1) }
-                    }
                     if !offline && canPtz {
                         viewerTile("PTZ", symbol: "arrow.up.left.and.arrow.down.right", active: showPtzPanel) {
                             showPtzPanel.toggle()
                         }
                     }
                     Menu {
+                        if store.cameras.count > 1 {
+                            Button(touring ? "Ferma ronda" : "Avvia ronda", systemImage: touring ? "stop.fill" : "play.square.stack.fill") {
+                                touring.toggle(); tourCountdown = tourSeconds
+                                if touring { controlsVisible = false; audioOn = false; player.isMuted = true }
+                            }
+                        }
                         Button("Salva foto in Libreria", systemImage: "square.and.arrow.down") {
                             guard !savingPhoto else { return }
                             Task { await savePhoto() }
@@ -761,7 +766,7 @@ struct CameraDetailView: View {
             }
         }
         .padding(10)
-        .background(Color.black.opacity(0.20), in: RoundedRectangle(cornerRadius: 18))
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.line))
     }
 
@@ -800,7 +805,7 @@ struct CameraDetailView: View {
         }
         .foregroundStyle(active ? .white : Theme.dim)
         .frame(maxWidth: .infinity, minHeight: 54)
-        .background(active ? activeColor.opacity(0.28) : Color.black.opacity(0.30), in: RoundedRectangle(cornerRadius: 12))
+        .background(active ? activeColor.opacity(0.28) : Theme.panel2, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(active ? activeColor : Theme.line))
         .contentShape(RoundedRectangle(cornerRadius: 12))
     }
@@ -1259,7 +1264,7 @@ struct EventsView: View {
                 Spacer()
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 12) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 250), spacing: 12)], spacing: 12) {
                         ForEach(filtered) { event in
                             eventCard(event)
                         }
@@ -1278,17 +1283,13 @@ struct EventsView: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Image("EACLogo").resizable().scaledToFit().frame(width: 38, height: 38)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("EAC VISION AI").font(.system(size: 10, weight: .bold)).tracking(1.5).foregroundStyle(Theme.accent)
-                Text("Eventi").font(.title2.bold())
-            }
+            OceanHeading(category: "EAC Vision  /  AI", title: "Eventi", symbol: "bell.badge")
             Spacer()
             Button {
                 Task { await refresh() }
             } label: {
                 Image(systemName: "arrow.clockwise").font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white).frame(width: 36, height: 34)
+                    .foregroundStyle(.white).frame(width: 42, height: 42)
                     .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 10))
                     .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line))
             }
@@ -1488,7 +1489,7 @@ struct ConnectionView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 brandHeader
-                SectionCard(title: "COLLEGA IL REGISTRATORE", symbol: "antenna.radiowaves.left.and.right") {
+                SectionCard(title: "SERVER EAC", symbol: "antenna.radiowaves.left.and.right") {
                     VStack(alignment: .leading, spacing: 12) {
                         Text("IP o URL di EAC Vision NVR").font(.subheadline.bold())
                         TextField("IP, Tailscale o URL HTTPS", text: $address)
@@ -1612,11 +1613,7 @@ struct ConnectionView: View {
 
     private var brandHeader: some View {
         HStack(spacing: 12) {
-            Image("EACLogo").resizable().scaledToFit().frame(width: 46, height: 46)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("EAC Vision").font(.title2.bold())
-                Text("Impostazioni e collegamento").font(.caption).foregroundStyle(Theme.dim)
-            }
+            OceanHeading(category: "EAC Vision", title: store.connected ? "Impostazioni" : "Collega il server", symbol: "server.rack")
             Spacer()
         }
         .padding(.top, 6)
@@ -1645,8 +1642,8 @@ struct ConnectionView: View {
             .font(.subheadline.bold())
             .frame(maxWidth: .infinity)
             .padding(.vertical, 12)
-            .background(Theme.accent, in: RoundedRectangle(cornerRadius: 12))
-            .foregroundStyle(.white)
+            .background(Theme.accent, in: Capsule())
+            .foregroundStyle(Theme.bgBottom)
         }
         .buttonStyle(PressableButtonStyle())
         .disabled(busy)
