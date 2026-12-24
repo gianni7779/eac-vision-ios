@@ -309,8 +309,9 @@ private struct CameraTile: View {
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             Color.black
-            if !covered && !offline && !streamReady {
-                CameraSnapshot(camera: camera, tick: snapshotTick, quick: true).allowsHitTesting(false)
+            if !offline && !streamReady {
+                CameraSnapshot(camera: camera, tick: snapshotTick, quick: true, paused: covered)
+                    .allowsHitTesting(false)
             }
             if live && !offline {
                 PlayerSurface(player: player, onReady: { streamReady = $0 })
@@ -378,11 +379,11 @@ private struct CameraTile: View {
                 stalledTicks = 0
                 return
             }
-            if streamReady && player.rate == 0 { player.playImmediately(atRate: 1) }
+            if streamReady && player.timeControlStatus == .paused { player.play() }
             stalledTicks += 1
-            // in avvio si aspetta il primo fotogramma fino a 15 s (la camera manda un'immagine completa ogni 4 s):
-            // ripartire prima ricomincia da zero e il live non arriva mai; una volta partito, 6 s di blocco bastano
-            if stalledTicks >= (streamReady ? (streamMode == 2 ? 4 : 2) : 5) {
+            // in avvio si aspetta il primo fotogramma fino a 18 s (la camera manda un'immagine completa ogni 4 s):
+            // ripartire prima ricomincia da zero e il live non arriva mai; una volta partito, 9 s di blocco bastano
+            if stalledTicks >= (streamReady ? (streamMode == 2 ? 4 : 3) : 6) {
                 streamMode = streamMode == 2 ? 0 : (store.baseURL?.port == 8766 ? 2 : streamMode + 1)
                 startStream()
             }
@@ -421,8 +422,8 @@ private struct CameraTile: View {
         stalledTicks = 0
         downTicks = 0
         player.isMuted = store.gridAudioCameraId != camera.id
-        player.replaceCurrentItem(with: fastLiveItem(url))
-        player.playImmediately(atRate: 1)
+        player.replaceCurrentItem(with: bufferedLiveItem(url, grid: true))
+        player.play()
         streamDown = false
         streamUp = true
     }
@@ -498,6 +499,7 @@ struct CameraDetailView: View {
     @State private var previousIdle = false
     @State private var visible = false
     @State private var ptzTarget: NvrCamera?
+    @State private var backgrounded = false
 
     private var videoSurface: some View {
         ZStack {
@@ -614,14 +616,21 @@ struct CameraDetailView: View {
             loadQuick()
             scheduleControlsHide()
         }
-        // il registratore ha cambiato idea sulla telecamera: si riparte da lì
-        .onChange(of: activeCamera.online) { _, _ in streamDown = false; start() }
+        .onChange(of: activeCamera.online) { old, new in
+            guard old != new, new == false || old == false else { return }
+            streamDown = false
+            if new == false || player.currentItem == nil || player.currentItem?.status == .failed { start() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            backgrounded = true
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            // Dopo sospensione dell'app, cambio rete o riavvio dell'NVR il vecchio
-            // HLS non va riutilizzato: si crea subito un collegamento nuovo.
-            guard !activeCamera.declaredOffline else { return }
-            streamMode = 0
-            start()
+            guard visible, !activeCamera.declaredOffline else { return }
+            if backgrounded || player.currentItem?.status == .failed {
+                backgrounded = false
+                streamMode = 0
+                start()
+            } else if player.timeControlStatus == .paused { player.play() }
         }
         .onChange(of: showPtzPanel) { _, _ in scheduleControlsHide() }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
@@ -654,11 +663,11 @@ struct CameraDetailView: View {
                 stalledTicks = 0
                 return
             }
-            if streamReady && player.rate == 0 { player.playImmediately(atRate: 1) }
+            if streamReady && player.timeControlStatus == .paused { player.play() }
             stalledTicks += 1
-            // in avvio si aspetta il primo fotogramma fino a 15 s (la camera manda un'immagine completa ogni 4 s):
-            // ripartire prima ricomincia da zero e il live non arriva mai; una volta partito, 6 s di blocco bastano
-            if stalledTicks >= (streamReady ? (streamMode == 2 ? 4 : 2) : 5) {
+            // in avvio si aspetta il primo fotogramma fino a 18 s (la camera manda un'immagine completa ogni 4 s):
+            // ripartire prima ricomincia da zero e il live non arriva mai; una volta partito, 9 s di blocco bastano
+            if stalledTicks >= (streamReady ? (streamMode == 2 ? 4 : 3) : 6) {
                 streamMode = streamMode == 2 ? 0 : (store.baseURL?.port == 8766 ? 2 : streamMode + 1)
                 start()
             }
@@ -717,7 +726,10 @@ struct CameraDetailView: View {
                     Button(quick?.lightOn == true ? "Spegni faretto" : "Accendi faretto", systemImage: "flashlight.on.fill") { toggleLight() }
                 }
                 if canSiren {
-                    Button(quick?.sirenOn == true ? "Gestisci allarme attivo" : "Sirena", systemImage: "alarm", role: .destructive) { showSiren = true }
+                    Button(role: .destructive) { showSiren = true } label: {
+                        Label { Text(quick?.sirenOn == true ? "Gestisci allarme attivo" : "Sirena") }
+                        icon: { Image(uiImage: CameraThumbs.beacon).renderingMode(.template) }
+                    }
                 }
             }
             Section {
@@ -781,7 +793,7 @@ struct CameraDetailView: View {
                                 Button { switchCamera(-1) } label: { roundIcon("chevron.left") }.accessibilityLabel("Precedente")
                                 Button { switchCamera(1) } label: { roundIcon("chevron.right") }.accessibilityLabel("Successiva")
                             }.padding(.horizontal, 16)
-                            CameraRibbon(current: activeId) { selectCamera($0) }
+                            CameraRibbon(playing: streamReady && visible, current: activeId) { selectCamera($0) }
                         }
                     }
                 }.padding(.top, 16).padding(.bottom, 22)
@@ -803,7 +815,7 @@ struct CameraDetailView: View {
                 LiveTool(name: "Regola", icon: "slider.horizontal.3") { showCamSettings = true }
             }
             if canSiren {
-                LiveTool(name: "Sirena", icon: "alarm", active: quick?.sirenOn == true, tint: .red) { showSiren = true }
+                LiveTool(name: "Sirena", icon: "eac.siren", active: quick?.sirenOn == true, tint: .red) { showSiren = true }
             }
         }.padding(.horizontal, 12)
     }
@@ -916,10 +928,10 @@ struct CameraDetailView: View {
         downTicks = 0
         streamMessage = streamMode == 1 ? "Provo il profilo ONVIF leggero…" :
                         streamMode == 2 ? "Provo il formato video alternativo…" : ""
-        player.automaticallyWaitsToMinimizeStalling = false
-        player.replaceCurrentItem(with: fastLiveItem(url))
+        player.automaticallyWaitsToMinimizeStalling = true
+        player.replaceCurrentItem(with: bufferedLiveItem(url, grid: false))
         player.isMuted = !audioOn
-        player.playImmediately(atRate: 1)
+        player.play()
         streamDown = false
         streamUp = true
     }
@@ -1276,6 +1288,7 @@ struct CameraSnapshot: View {
     let camera: NvrCamera
     let tick: Int
     var quick = false
+    var paused = false
 
     @State private var image: UIImage?
     @State private var failed = false
@@ -1284,9 +1297,15 @@ struct CameraSnapshot: View {
             URLQueryItem(name: "cam", value: camera.id), URLQueryItem(name: "t", value: String(tick)),
             URLQueryItem(name: "quick", value: quick ? "1" : "0")
         ])
+        let key = store.endpoint("/eacnvr/preview.jpg", query: [URLQueryItem(name: "cam", value: camera.id)])
         ZStack {
-            if let image {
+            if let image = image ?? CameraThumbs.image(key) {
                 Image(uiImage: image).resizable().scaledToFit()
+                    .overlay(alignment: .center) {
+                        if failed {
+                            Text("Ultima immagine").font(.caption2.bold()).padding(5).background(.black.opacity(0.72), in: Capsule())
+                        }
+                    }
             } else if failed {
                 Label("Istantanea non disponibile", systemImage: "video.slash")
                     .font(.caption2).foregroundStyle(Theme.dim).padding(8)
@@ -1294,20 +1313,21 @@ struct CameraSnapshot: View {
                 ProgressView().tint(.white)
             }
         }
-        .task(id: url) {
-            guard let url else { return }
+        .task(id: paused ? nil : url) {
+            guard !paused, let url else { return }
             do {
                 let (data, response) = try await URLSession.shared.data(from: url)
                 guard !Task.isCancelled else { return }
                 guard (response as? HTTPURLResponse)?.statusCode == 200,
-                      let picture = UIImage(data: data) else { throw URLError(.cannotDecodeContentData) }
+                      let picture = await decodePreview(data) else { throw URLError(.cannotDecodeContentData) }
+                try Task.checkCancellation()
                 if quick {
                     CameraThumbs.remember(picture, store.endpoint("/eacnvr/preview.jpg", query: [URLQueryItem(name: "cam", value: camera.id)]))
                 }
                 image = picture
                 failed = false
             } catch {
-                if !Task.isCancelled { failed = true; image = nil }
+                if !Task.isCancelled { failed = true }
             }
         }
     }
@@ -1872,10 +1892,10 @@ struct NotificationsSettingsView: View {
     }
 }
 
-/// Live che parte appena c'è il primo pezzo: poco buffer davanti (si resta vicini al momento attuale).
-func fastLiveItem(_ url: URL) -> AVPlayerItem {
+/// Leave room for variable-bitrate frames during pans. Let AVPlayer start and rebuffer safely.
+func bufferedLiveItem(_ url: URL, grid: Bool) -> AVPlayerItem {
     let item = AVPlayerItem(url: url)
-    item.preferredForwardBufferDuration = 0.4
-    item.automaticallyPreservesTimeOffsetFromLive = true
+    item.preferredForwardBufferDuration = grid ? 3.0 : 6.0
+    item.automaticallyPreservesTimeOffsetFromLive = false
     return item
 }

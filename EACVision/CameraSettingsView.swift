@@ -226,11 +226,12 @@ final class TalkRecorder: ObservableObject {
                     let settings: [String: Any] = [AVFormatIDKey: kAudioFormatMPEG4AAC, AVSampleRateKey: 16000,
                                                    AVNumberOfChannelsKey: 1, AVEncoderBitRateKey: 48000]
                     let r = try AVAudioRecorder(url: self.file, settings: settings)
-                    r.record(forDuration: 30)
+                    guard r.record(forDuration: 30) else { self.restoreSession(); done(false); return }
                     self.recorder = r
                     self.startedAt = Date()
                     done(true)
                 } catch {
+                    self.restoreSession()
                     done(false)
                 }
             }

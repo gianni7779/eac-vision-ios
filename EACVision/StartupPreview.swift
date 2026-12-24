@@ -15,9 +15,9 @@ struct StartupPreview: View {
             URLQueryItem(name: "cam", value: camera.id)
         ])
         ZStack {
-            if let frame {
+            if let frame, !fallback {
                 Image(uiImage: frame).resizable().scaledToFit()
-                    .accessibilityLabel("Anteprima in diretta")
+                    .accessibilityLabel("Anteprima in attesa del video")
             } else if fallback {
                 CameraSnapshot(camera: camera, tick: tick)
             } else {
@@ -26,7 +26,7 @@ struct StartupPreview: View {
         }
         .allowsHitTesting(false)
         .task(id: phase == .active ? url : nil) {
-            frame = CameraThumbs.image(url, maxAge: 4)
+            frame = CameraThumbs.image(url, maxAge: 5)
             fallback = false
             guard phase == .active, let url else { return }
             if store.baseURL?.port == 8766 { fallback = true; return }
@@ -37,18 +37,17 @@ struct StartupPreview: View {
                     let (data, response) = try await URLSession.shared.data(for: request)
                     guard !Task.isCancelled else { return }
                     let status = (response as? HTTPURLResponse)?.statusCode
-                    if status == 200, data.count < 1_048_576, let image = UIImage(data: data) {
+                    if status == 200, data.count < 1_048_576, let image = await decodePreview(data) {
+                        try Task.checkCancellation()
                         CameraThumbs.remember(image, url)
                         frame = image
                         fallback = false
                     } else {
-                        frame = nil
                         fallback = true
                         if status != 503 { return }
                     }
                 } catch {
                     guard !Task.isCancelled else { return }
-                    frame = nil
                     fallback = true
                 }
                 do { try await Task.sleep(nanoseconds: fallback ? 1_500_000_000 : 310_000_000) }
