@@ -26,7 +26,7 @@ struct StartupPreview: View {
         }
         .allowsHitTesting(false)
         .task(id: phase == .active ? url : nil) {
-            frame = nil
+            frame = CameraThumbs.image(url, maxAge: 4)
             fallback = false
             guard phase == .active, let url else { return }
             if store.baseURL?.port == 8766 { fallback = true; return }
@@ -38,6 +38,7 @@ struct StartupPreview: View {
                     guard !Task.isCancelled else { return }
                     let status = (response as? HTTPURLResponse)?.statusCode
                     if status == 200, data.count < 1_048_576, let image = UIImage(data: data) {
+                        CameraThumbs.remember(image, url)
                         frame = image
                         fallback = false
                     } else {

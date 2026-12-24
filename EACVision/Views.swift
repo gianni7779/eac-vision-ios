@@ -487,66 +487,85 @@ struct CameraDetailView: View {
     private func scheduleControlsHide() {
         controlsHideTask?.cancel()
         // col PTZ aperto i comandi restano sul video (trasparenti) finché non si chiude
-        guard controlsVisible, !showPtzPanel else { return }
+        guard controlsVisible, !showPtzPanel, !talking, wide || theatre else { return }
         controlsHideTask = Task {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
-            if !Task.isCancelled { withAnimation { controlsVisible = false } }
+            if !Task.isCancelled && !talking && !showSiren { withAnimation { controlsVisible = false } }
         }
     }
 
-    var body: some View {
+    @State private var theatre = false
+    @State private var previousIdle = false
+    @State private var visible = false
+    @State private var ptzTarget: NvrCamera?
+
+    private var videoSurface: some View {
         ZStack {
-            Color.black.ignoresSafeArea()
-            if !offline && !streamReady {
-                StartupPreview(camera: activeCamera, tick: snapshotTick)
-                    .id(activeCamera.id)
-                    .aspectRatio(16/9, contentMode: .fit)
-            }
+            Color.black
             if offline {
-                Text("Telecamera offline").font(.headline).foregroundStyle(.white.opacity(0.8))
-                Color.clear.contentShape(Rectangle()).onTapGesture {
-                    withAnimation { controlsVisible.toggle() }
+                Label("Telecamera offline", systemImage: "video.slash.fill")
+                    .font(.subheadline.bold()).foregroundStyle(Theme.dim)
+            } else {
+                if !streamReady {
+                    StartupPreview(camera: activeCamera, tick: snapshotTick)
+                        .id(activeCamera.id)
+                }
+                ZoomablePlayerSurface(player: player, onReady: { ready in
+                    streamReady = ready
+                    if ready { streamMessage = "" }
+                }, onTap: {
+                    if !wide && !theatre { theatre = true; controlsVisible = true }
+                    else { controlsVisible.toggle() }
                     scheduleControlsHide()
-                }
-            }
-            if !offline { ZoomablePlayerSurface(player: player, onReady: { ready in
-                streamReady = ready
-                if ready { streamMessage = "" }
-            }, onTap: {
-                withAnimation { controlsVisible.toggle() }
-                scheduleControlsHide()
-            },
-               onSwipe: { step in switchCamera(step) },
-               onZoom: { value in zoom = Double(value) },
-               zoomRequest: zoomRequest, requestedZoom: CGFloat(zoom))
-                .aspectRatio(16/9, contentMode: .fit)
-                .opacity(streamReady ? 1 : 0.01)
-            }
-            if controlsVisible {
-                VStack {
-                    topBar.modifier(QuickZonesRefresh())
-                    if !streamReady && !offline {
-                        Text(streamMessage.isEmpty ? "Avvio alta qualità…" : streamMessage)
-                            .font(.caption).foregroundStyle(.white)
-                            .padding(10).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
-                            .padding(.top, 8)
-                    } else if streamMode > 0 {
-                        Text(streamMode == 1 ? "Profilo ONVIF leggero attivo" : "Formato video alternativo attivo")
-                            .font(.caption).foregroundStyle(.white)
-                            .padding(10).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
-                            .padding(.top, 8)
-                    }
-                    if !photoMessage.isEmpty {
-                        Text(photoMessage).font(.caption).foregroundStyle(.white)
-                            .padding(10).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
-                            .padding(.top, 8)
-                    }
-                    Spacer()
-                    controlsPanel
-                }
-                .padding(10)
+                }, onSwipe: { step in switchCamera(step) },
+                onZoom: { value in zoom = Double(value) },
+                zoomRequest: zoomRequest, requestedZoom: CGFloat(zoom))
+                    .opacity(streamReady ? 1 : 0.01)
             }
         }
+        .overlay(alignment: .bottom) {
+            if !photoMessage.isEmpty {
+                Text(photoMessage).font(.footnote.weight(.medium))
+                    .foregroundStyle(.white).multilineTextAlignment(.center)
+                    .padding(10).background(Color.black.opacity(0.82), in: Capsule())
+                    .padding(8).allowsHitTesting(false)
+            }
+        }
+    }
+
+    @State private var wide = false
+    var body: some View {
+        GeometryReader { geo in
+            let landscape = geo.size.width > geo.size.height
+            let full = landscape || theatre
+            let imageHeight = min(geo.size.width * 9 / 16, geo.size.height * 0.46)
+            ZStack {
+                if full { Color.black.ignoresSafeArea() }
+                else { Theme.background.ignoresSafeArea() }
+                VStack(spacing: 0) {
+                    if !full { deckTitle.padding(.horizontal, 16).padding(.vertical, 9) }
+                    videoSurface
+                        .frame(maxWidth: .infinity)
+                        .frame(height: full ? nil : imageHeight)
+                        .clipped()
+                    if !full { portraitDeck }
+                }
+                if full && (controlsVisible || offline || ptzMode) {
+                    floatingDeck
+                }
+            }
+            .onAppear { wide = landscape }
+            .onChange(of: landscape) { _, flag in
+                wide = flag
+                theatre = false
+                controlsVisible = !touring
+                scheduleControlsHide()
+            }
+        }
+        .modifier(QuickZonesRefresh())
+        .foregroundStyle(Color.white)
+
+
         .confirmationDialog("Allarme · \(activeCamera.name)", isPresented: $showSiren, titleVisibility: .visible) {
             Button("Fai suonare l'allarme", role: .destructive) { setSiren(true) }
             Button("Spegni l'allarme") { setSiren(false) }
@@ -562,14 +581,24 @@ struct CameraDetailView: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .onAppear {
+            visible = true
+            previousIdle = UIApplication.shared.isIdleTimerDisabled
+            UIApplication.shared.isIdleTimerDisabled = true
             try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
             tourCountdown = tourSeconds
-            if touring { controlsVisible = false }
+            if touring { controlsVisible = false; theatre = true }
             start()
             loadQuick()
             scheduleControlsHide()
         }
-        .onDisappear { touring = false; controlsHideTask?.cancel(); player.pause(); player.replaceCurrentItem(with: nil) }
+        .onDisappear {
+            visible = false
+            UIApplication.shared.isIdleTimerDisabled = previousIdle
+            touring = false
+            controlsHideTask?.cancel()
+            player.pause()
+            player.replaceCurrentItem(with: nil)
+        }
         .onChange(of: activeId) { _, _ in
             zoom = 1
             zoomRequest += 1
@@ -596,12 +625,12 @@ struct CameraDetailView: View {
         }
         .onChange(of: showPtzPanel) { _, _ in scheduleControlsHide() }
         .onReceive(Timer.publish(every: 1, on: .main, in: .common).autoconnect()) { _ in
-            guard touring, !controlsVisible, zoom <= 1, store.cameras.count > 1 else { return }
+            guard visible, touring, !controlsVisible, zoom <= 1, store.cameras.count > 1 else { return }
             tourCountdown -= 1
             if tourCountdown <= 0 { switchCamera(1) }
         }
         .onReceive(Timer.publish(every: 3, on: .main, in: .common).autoconnect()) { _ in
-            guard UIApplication.shared.applicationState == .active else { return }
+            guard visible, UIApplication.shared.applicationState == .active else { return }
             if !streamReady { snapshotTick += 1 }
             if offline && !activeCamera.declaredOffline {
                 // ogni 30 secondi si ricontrolla se la telecamera è tornata
@@ -636,141 +665,239 @@ struct CameraDetailView: View {
         }
     }
 
-    private var topBar: some View {
-        HStack(spacing: 10) {
-            Button { dismiss() } label: {
-                Image(systemName: "chevron.left").font(.headline.bold())
-                    .frame(width: 38, height: 38).background(.ultraThinMaterial, in: Circle())
+    private var cameraNumber: String {
+        guard let i = store.cameras.firstIndex(where: { $0.id == activeId }) else { return "EAC VISION" }
+        return String(format: "CAM %02d   /   %02d", i + 1, store.cameras.count)
+    }
+
+    private func roundIcon(_ icon: String, on: Bool = false) -> some View {
+        Image(systemName: icon).font(.system(size: 17, weight: .semibold))
+            .frame(width: 44, height: 44).foregroundStyle(on ? Theme.bgBottom : Color.white)
+            .background(on ? Theme.accentSoft : Color.white.opacity(0.1), in: Circle())
+            .overlay(Circle().strokeBorder(Theme.line))
+            .contentShape(Circle())
+    }
+
+    private var deckTitle: some View {
+        HStack(spacing: 12) {
+            Button { dismiss() } label: { roundIcon("chevron.left") }
+                .accessibilityLabel("Torna alla griglia")
+            Menu {
+                ForEach(store.cameras) { cam in
+                    Button(cam.name, systemImage: cam.id == activeId ? "checkmark" : "video") {
+                        selectCamera(cam.id)
+                    }
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(touring ? "RONDA   /   \(tourSeconds) S" : cameraNumber)
+                        .tracking(1.3).font(.system(size: 10, weight: .bold))
+                        .monospacedDigit().foregroundStyle(Theme.accentSoft)
+                    HStack(spacing: 6) {
+                        Text(activeCamera.name).font(.system(size: 21, weight: .bold))
+                            .lineLimit(1).minimumScaleFactor(0.74)
+                        Image(systemName: "chevron.down").font(.caption2.bold()).foregroundStyle(Theme.dim)
+                    }
+                }
+            }.disabled(talking || ptzTarget != nil)
+            Spacer(minLength: 0)
+            more
+        }.buttonStyle(.plain)
+    }
+
+    private var more: some View {
+        Menu {
+            if !offline {
+                if canSettings {
+                    Button("Impostazioni telecamera", systemImage: "slider.horizontal.3") { showCamSettings = true }
+                }
+                Button("Salva foto", systemImage: "camera") { Task { await savePhoto() } }.disabled(savingPhoto)
+                Button("Condividi foto", systemImage: "square.and.arrow.up") { Task { await sharePhoto() } }
+                if canLight {
+                    Button(quick?.lightOn == true ? "Spegni faretto" : "Accendi faretto", systemImage: "flashlight.on.fill") { toggleLight() }
+                }
+                if canSiren {
+                    Button(quick?.sirenOn == true ? "Gestisci allarme attivo" : "Sirena", systemImage: "alarm", role: .destructive) { showSiren = true }
+                }
             }
-            .buttonStyle(PressableButtonStyle())
-            .accessibilityLabel("Torna alla griglia")
-            VStack(alignment: .leading, spacing: 3) {
-                Text(activeCamera.name).font(.subheadline.bold()).lineLimit(1)
-                Text(touring ? "Ronda · ogni \(tourSeconds) secondi" : "Telecamera in diretta")
-                    .font(.caption2).foregroundStyle(Theme.dim)
+            Section {
+                if store.cameras.count > 1 {
+                    Button(touring ? "Ferma ronda" : "Avvia ronda", systemImage: touring ? "stop.fill" : "play.square.stack") {
+                        touring.toggle(); tourCountdown = tourSeconds
+                        if touring {
+                            theatre = !wide; controlsVisible = false; audioOn = false; player.isMuted = true
+                            showPtzPanel = false
+                        } else { theatre = false; controlsVisible = true }
+                    }
+                }
+                Button("Adatta il video", systemImage: "arrow.down.right.and.arrow.up.left") { zoom = 1; zoomRequest += 1 }
+                Button("Ricollega il video", systemImage: "arrow.clockwise") { streamMode = 0; start() }
             }
-            Spacer(minLength: 4)
-            Text(touring ? "RONDA" : (offline ? "OFFLINE" : (activeCamera.recording == true ? "REC" : "LIVE")))
-                .font(.caption2.bold()).foregroundStyle(.white)
-                .padding(.horizontal, 9).padding(.vertical, 5)
-                .background(touring ? Color.green.opacity(0.65) : (offline ? Color.gray.opacity(0.6) : (activeCamera.recording == true ? Color.red.opacity(0.8) : Theme.accent.opacity(0.8))), in: Capsule())
+        } label: { roundIcon("ellipsis") }.accessibilityLabel("Altri comandi della telecamera")
+    }
+
+    private var streamState: some View {
+        HStack(spacing: 6) {
+            Circle().fill(offline ? Color.gray : (streamReady ? Color.mint : Color.orange)).frame(width: 7, height: 7)
+            Text(offline ? "OFFLINE" : (streamReady ? "LIVE" : "AVVIO"))
+                .font(.system(size: 11, weight: .bold)).tracking(0.8)
+            if activeCamera.recording == true && !offline {
+                Text("REC").font(.system(size: 10, weight: .heavy)).foregroundStyle(Color(red: 1, green: 0.55, blue: 0.55))
+            }
+        }.fixedSize()
+    }
+
+    private var monitorBar: some View {
+        HStack(spacing: 8) {
+            streamState
+            Spacer(minLength: 0)
+            QuickZones()
+            Button { theatre = true; controlsVisible = true; scheduleControlsHide() } label: {
+                Image(systemName: "arrow.up.left.and.arrow.down.right").font(.body.bold()).frame(width: 44, height: 44)
+            }.accessibilityLabel("Apri a tutto schermo")
         }
-        .padding(10)
-        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 16))
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(Theme.line))
+        .padding(.leading, 17).padding(.trailing, 8).padding(.vertical, 5)
+        .background(Color.black.opacity(0.24))
     }
 
-    private func headerArrow(_ step: Int, _ symbol: String, _ name: String) -> some View {
-        Button { switchCamera(step) } label: {
-            Image(systemName: symbol).font(.headline).frame(width: 46, height: 40)
-                .background(Theme.glass, in: Capsule())
-        }.foregroundStyle(.white).accessibilityLabel(name)
-    }
-
-    private var controlsPanel: some View {
-        VStack(spacing: 9) {
-            HStack {
-                if store.cameras.count > 1 {
-                    headerArrow(-1, "chevron.left", "Precedente")
-                }
-                Spacer()
-                QuickZones()
-                Spacer()
-                if store.cameras.count > 1 {
-                    headerArrow(1, "chevron.right", "Successiva")
-                }
+    private var portraitDeck: some View {
+        VStack(spacing: 0) {
+            monitorBar
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 18) {
+                    if !streamMessage.isEmpty && !offline {
+                        Text(streamMessage).font(.caption).foregroundStyle(Theme.dim)
+                    }
+                    if ptzMode { directionPad }
+                    else if !offline {
+                        rightNow
+                    }
+                    primaryActions
+                    if store.cameras.count > 1 {
+                        VStack(spacing: 6) {
+                            HStack {
+                                Text("Telecamere").font(.system(size: 18, weight: .semibold))
+                                Spacer()
+                                Button { switchCamera(-1) } label: { roundIcon("chevron.left") }.accessibilityLabel("Precedente")
+                                Button { switchCamera(1) } label: { roundIcon("chevron.right") }.accessibilityLabel("Successiva")
+                            }.padding(.horizontal, 16)
+                            CameraRibbon(current: activeId) { selectCamera($0) }
+                        }
+                    }
+                }.padding(.top, 16).padding(.bottom, 22)
             }
+        }
+    }
+
+    private var rightNow: some View {
+        HStack(alignment: .top, spacing: 4) {
+            LiveTool(name: audioOn ? "Silenzia" : "Audio", icon: audioOn ? "speaker.wave.2.fill" : "speaker.slash", active: audioOn) { toggleAudio() }
+            LiveTool(name: savingPhoto ? "Salvo…" : "Foto", icon: "camera") { if !savingPhoto { Task { await savePhoto() } } }
+            if canPtz {
+                LiveTool(name: "Muovi", icon: "arrow.up.and.down.and.arrow.left.and.right") { showPtzPanel = true }
+            }
+            if canLight {
+                LiveTool(name: "Faretto", icon: quick?.lightOn == true ? "flashlight.on.fill" : "flashlight.off.fill",
+                         active: quick?.lightOn == true, tint: .orange) { toggleLight() }
+            } else if canSettings {
+                LiveTool(name: "Regola", icon: "slider.horizontal.3") { showCamSettings = true }
+            }
+            if canSiren {
+                LiveTool(name: "Sirena", icon: "alarm", active: quick?.sirenOn == true, tint: .red) { showSiren = true }
+            }
+        }.padding(.horizontal, 12)
+    }
+
+    private var primaryActions: some View {
+        HStack(spacing: 12) {
+            if !offline && canTalk { talkButton }
+            NavigationLink {
+                RecordingsView(inStack: true, initialCameraId: activeCamera.id)
+            } label: {
+                DeckLabel(title: "Archivio", subtitle: "Registrazioni", icon: "clock.arrow.circlepath", primary: !canTalk || offline)
+            }.buttonStyle(PressableButtonStyle())
+        }.padding(.horizontal, 16)
+    }
+
+    private var talkButton: some View {
+        TalkHoldTile(title: talking ? "In ascolto" : (sendingTalk ? "Invio…" : "Parla"),
+                     active: talking, onStart: { talkStart() }, onStop: { talkStop() })
+    }
+
+    private var floatingDeck: some View {
+        VStack(spacing: 4) {
+            deckTitle.padding(.horizontal, 16).padding(.vertical, 7)
+                .background(LinearGradient(colors: [.black.opacity(0.82), .clear], startPoint: .top, endPoint: .bottom))
+            Spacer(minLength: 0)
             if ptzMode {
-                // modalità PTZ: sul video restano solo il pad e il pulsante per chiuderlo, trasparenti
-                VStack(spacing: 6) {
-                    Text("Muovi la telecamera").font(.caption.bold()).foregroundStyle(Theme.dim)
-                    ptzButton("Su", symbol: "arrow.up", direction: "up")
-                    HStack(spacing: 30) {
-                        ptzButton("Sinistra", symbol: "arrow.left", direction: "left")
-                        ptzButton("Giù", symbol: "arrow.down", direction: "down")
-                        ptzButton("Destra", symbol: "arrow.right", direction: "right")
-                    }
-                    if !controlError.isEmpty { Text(controlError).font(.caption).foregroundStyle(.orange) }
-                }.frame(maxWidth: .infinity).padding(9)
-                    .background(Color.black.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-                viewerTile("Fine PTZ", symbol: "checkmark") { showPtzPanel = false }
-                    .frame(maxWidth: 180)
-                    .frame(maxWidth: .infinity)
+                directionPad.frame(maxWidth: 300).padding(.trailing, 12).frame(maxWidth: .infinity, alignment: .trailing)
             } else {
-                if zoom > 1.05 {
-                    Text("Zoom \(zoom.formatted(.number.precision(.fractionLength(1))))× · trascina per esplorare · doppio tocco per adattare")
-                        .font(.caption2).foregroundStyle(Theme.dim).frame(maxWidth: .infinity)
-                }
-                // a una telecamera staccata restano registrazioni, ronda e cambio telecamera
-                if !offline && (canSiren || canLight || canTalk || canSettings) {
-                    HStack(spacing: 8) {
-                        if canSiren {
-                            viewerTile(quick?.sirenOn == true ? "Allarme attivo" : "Allarme", symbol: "alarm.fill",
-                                       active: quick?.sirenOn == true, activeColor: .red) { showSiren = true }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        if !wide {
+                            Button { theatre = false; controlsVisible = true } label: { roundIcon("arrow.down.right.and.arrow.up.left") }
+                                .accessibilityLabel("Torna ai controlli")
                         }
-                        if canLight {
-                            viewerTile(lightBusy ? "Faretto…" : (quick?.lightOn == true ? "Faretto acceso" : "Faretto"),
-                                       symbol: quick?.lightOn == true ? "flashlight.on.fill" : "flashlight.off.fill",
-                                       active: quick?.lightOn == true, activeColor: .orange) { toggleLight() }
-                        }
-                        if canTalk {
-                            TalkHoldTile(title: talking ? "Rilascia per inviare" : (sendingTalk ? "Invio…" : "Parla (tieni premuto)"),
-                                         active: talking, onStart: { talkStart() }, onStop: { talkStop() })
-                        }
-                        if canSettings {
-                            viewerTile("Impostazioni", symbol: "slider.horizontal.3") { showCamSettings = true }
-                        }
-                    }
-                }
-                HStack(spacing: 8) {
-                    if !offline {
-                        viewerTile(audioOn ? "Audio acceso" : "Audio", symbol: audioOn ? "speaker.wave.2.fill" : "speaker.slash", active: audioOn) {
-                            audioOn.toggle(); player.isMuted = !audioOn
-                        }
-                        viewerTile(savingPhoto ? "Foto…" : "Foto", symbol: "camera.fill") {
-                            guard !savingPhoto else { return }
-                            Task { await savePhoto() }
-                        }
-                    }
-                    NavigationLink {
-                        RecordingsView(inStack: true, initialCameraId: activeCamera.id)
-                    } label: {
-                        viewerTileLabel("Archivio", symbol: "clock.arrow.circlepath")
-                    }.buttonStyle(.plain)
-                    if !offline && canPtz {
-                        viewerTile("PTZ", symbol: "arrow.up.left.and.arrow.down.right", active: showPtzPanel) {
-                            showPtzPanel.toggle()
-                        }
-                    }
-                    Menu {
-                        if store.cameras.count > 1 {
-                            Button(touring ? "Ferma ronda" : "Avvia ronda", systemImage: touring ? "stop.fill" : "play.square.stack.fill") {
-                                touring.toggle(); tourCountdown = tourSeconds
-                                if touring { controlsVisible = false; audioOn = false; player.isMuted = true }
+                        streamState
+                        if !offline {
+                            Button { toggleAudio() } label: { roundIcon(audioOn ? "speaker.wave.2.fill" : "speaker.slash", on: audioOn) }
+                                .accessibilityLabel("Audio")
+                            if canPtz {
+                                Button { showPtzPanel = true } label: { roundIcon("arrow.up.and.down.and.arrow.left.and.right") }
+                                    .accessibilityLabel("Muovi telecamera")
                             }
+                            Button { if !savingPhoto { Task { await savePhoto() } } } label: { roundIcon("camera") }
+                                .accessibilityLabel("Salva foto")
                         }
-                        Button("Salva foto in Libreria", systemImage: "square.and.arrow.down") {
-                            guard !savingPhoto else { return }
-                            Task { await savePhoto() }
-                        }
-                        Button("Condividi la foto", systemImage: "square.and.arrow.up") {
-                            Task { await sharePhoto() }
-                        }
-                        Button("Ricollega il video", systemImage: "arrow.clockwise") { streamMode = 0; start() }
-                        Button("Adatta il video", systemImage: "arrow.down.right.and.arrow.up.left") { zoom = 1; zoomRequest += 1 }
-                        if canSettings {
-                            Button("Impostazioni della telecamera", systemImage: "slider.horizontal.3") { showCamSettings = true }
-                        }
-                    } label: { viewerTileLabel("Altro", symbol: "ellipsis.circle") }
+                        NavigationLink { RecordingsView(inStack: true, initialCameraId: activeCamera.id) } label: {
+                            roundIcon("clock.arrow.circlepath")
+                        }.accessibilityLabel("Archivio")
+                        QuickZones()
+                        if canTalk && !offline { talkButton.frame(width: 152) }
+                    }.padding(.horizontal, 16).padding(.vertical, 7)
                 }
+                .background(LinearGradient(colors: [.clear, .black.opacity(0.84)], startPoint: .top, endPoint: .bottom))
             }
         }
-        .padding(10)
-        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.line))
     }
+
+    private var directionPad: some View {
+        HStack(spacing: 18) {
+            VStack(spacing: 0) {
+                ptzButton("Su", symbol: "chevron.up", direction: "up")
+                HStack(spacing: 0) {
+                    ptzButton("Sinistra", symbol: "chevron.left", direction: "left")
+                    Image(systemName: "scope").font(.title2).foregroundStyle(Theme.accentSoft).frame(width: 42, height: 42)
+                    ptzButton("Destra", symbol: "chevron.right", direction: "right")
+                }
+                ptzButton("Giù", symbol: "chevron.down", direction: "down")
+            }.padding(4).background(Theme.glass, in: Circle()).overlay(Circle().strokeBorder(Theme.line))
+            VStack(spacing: 12) {
+                Text("Movimento").font(.subheadline.bold())
+                Button("Fine") { showPtzPanel = false }.buttonStyle(.borderedProminent).tint(Theme.accent).foregroundStyle(Theme.bgBottom)
+                if !controlError.isEmpty { Text(controlError).font(.caption).foregroundStyle(.orange).lineLimit(2) }
+            }
+        }.padding(10).frame(maxWidth: .infinity)
+            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 28))
+            .padding(.horizontal, 12)
+    }
+
+    private func toggleAudio() {
+        guard !talking else { return }
+        audioOn.toggle(); player.isMuted = !audioOn
+        scheduleControlsHide()
+    }
+
+    private func selectCamera(_ id: String) {
+        guard id != activeId, ptzTarget == nil, !talking else { return }
+        Haptics.tap()
+        activeId = id
+        tourCountdown = tourSeconds
+    }
+
 
     private func start() {
+        guard visible else { return }
         streamAttempt += 1
         guard !activeCamera.declaredOffline else {
             player.pause()
@@ -797,38 +924,17 @@ struct CameraDetailView: View {
         streamUp = true
     }
 
-    private func viewerTileLabel(_ title: String, symbol: String, active: Bool = false, activeColor: Color = Theme.accent) -> some View {
-        VStack(spacing: 6) {
-            Image(systemName: symbol).font(.system(size: 20, weight: .semibold))
-            Text(title).font(.system(size: title == "Registrazioni" ? 10 : 11, weight: .semibold))
-                .lineLimit(2).minimumScaleFactor(0.8)
-        }
-        .foregroundStyle(active ? .white : Theme.dim)
-        .frame(maxWidth: .infinity, minHeight: 54)
-        .background(active ? activeColor.opacity(0.28) : Theme.panel2, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(active ? activeColor : Theme.line))
-        .contentShape(RoundedRectangle(cornerRadius: 12))
-    }
-
-    private func viewerTile(_ title: String, symbol: String, active: Bool = false, activeColor: Color = Theme.accent,
-                            action: @escaping () -> Void) -> some View {
-        Button {
-            Haptics.tap()
-            action()
-        } label: { viewerTileLabel(title, symbol: symbol, active: active, activeColor: activeColor) }
-            .buttonStyle(PressableButtonStyle())
-            .accessibilityLabel(title)
-    }
-
     private func ptzButton(_ title: String, symbol: String, direction: String) -> some View {
         PtzPressButton(title: title, symbol: symbol, onStart: {
             let selected = activeCamera
+            ptzTarget = selected
             ptzStartTask = Task {
                 do { try await store.ezvizPtz(camera: selected, direction: direction, action: "start"); controlError = "" }
                 catch { controlError = error.localizedDescription }
             }
         }, onStop: {
-            let selected = activeCamera
+            let selected = ptzTarget ?? activeCamera
+            ptzTarget = nil
             let started = ptzStartTask
             ptzStartTask = nil
             Task {
@@ -844,6 +950,7 @@ struct CameraDetailView: View {
         Task {
             do {
                 try await store.ezvizSiren(camera: selected, enabled: enabled)
+                guard selected.id == activeId else { return }
                 quick?.sirenOn = enabled
                 showMessage(enabled ? "Allarme attivato" : "Allarme spento")
                 Haptics.success()
@@ -871,8 +978,10 @@ struct CameraDetailView: View {
         let on = !(quick?.lightOn ?? false)
         lightBusy = true
         Task {
+            defer { lightBusy = false }
             do {
                 try await store.setLight(camera: selected, on: on)
+                guard selected.id == activeId else { return }
                 var q = quick ?? CamQuick()
                 q.light = true; q.lightOn = on
                 quick = q
@@ -880,7 +989,6 @@ struct CameraDetailView: View {
                 Haptics.success()
                 if let fresh = await store.cameraControls(selected), selected.id == activeId { quick = fresh }
             } catch { showMessage(error.localizedDescription); Haptics.warning() }
-            lightBusy = false
         }
     }
 
@@ -974,7 +1082,7 @@ struct CameraDetailView: View {
 
     private func switchCamera(_ step: Int) {
         let cameras = store.cameras
-        guard cameras.count > 1, let index = cameras.firstIndex(where: { $0.id == activeId }) else { return }
+        guard !talking, ptzTarget == nil, cameras.count > 1, let index = cameras.firstIndex(where: { $0.id == activeId }) else { return }
         var next = (index + step + cameras.count) % cameras.count
         // nella ronda le telecamere staccate si saltano
         while touring && next != index && (cameras[next].declaredOffline || cameras[next].looksOffline) {
@@ -994,16 +1102,7 @@ private struct TalkHoldTile: View {
     @State private var pressing = false
 
     var body: some View {
-        VStack(spacing: 6) {
-            Image(systemName: "mic.fill").font(.system(size: 20, weight: .semibold))
-            Text(title).font(.system(size: 10, weight: .semibold)).lineLimit(2).minimumScaleFactor(0.8)
-                .multilineTextAlignment(.center)
-        }
-        .foregroundStyle(active ? .white : Theme.dim)
-        .frame(maxWidth: .infinity, minHeight: 54)
-        .background(active ? Color.green.opacity(0.35) : Theme.panel2, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(active ? Color.green : Theme.line))
-        .contentShape(RoundedRectangle(cornerRadius: 12))
+        DeckLabel(title: title, subtitle: active ? "Rilascia per inviare" : "Tieni premuto", icon: active ? "waveform" : "mic.fill", primary: true, active: active)
         .gesture(DragGesture(minimumDistance: 0)
             .onChanged { _ in if !pressing { pressing = true; onStart() } }
             .onEnded { _ in if pressing { pressing = false; onStop() } })
@@ -1025,7 +1124,7 @@ private struct PtzPressButton: View {
             .font(.system(size: 20, weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: 54, height: 48)
-            .background(pressing ? Theme.accent.opacity(0.7) : Color.black.opacity(0.34), in: RoundedRectangle(cornerRadius: 12))
+            .background(pressing ? Theme.accent.opacity(0.7) : Color.clear, in: Circle())
             .contentShape(RoundedRectangle(cornerRadius: 12))
             .gesture(DragGesture(minimumDistance: 0)
                 .onChanged { _ in if !pressing { pressing = true; onStart() } }
@@ -1202,6 +1301,9 @@ struct CameraSnapshot: View {
                 guard !Task.isCancelled else { return }
                 guard (response as? HTTPURLResponse)?.statusCode == 200,
                       let picture = UIImage(data: data) else { throw URLError(.cannotDecodeContentData) }
+                if quick {
+                    CameraThumbs.remember(picture, store.endpoint("/eacnvr/preview.jpg", query: [URLQueryItem(name: "cam", value: camera.id)]))
+                }
                 image = picture
                 failed = false
             } catch {
