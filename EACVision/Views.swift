@@ -57,6 +57,7 @@ struct CamerasView: View {
     @State private var moveSource: String?
     @AppStorage("eac-tour-start") private var startTourOnOpen = false
     @AppStorage("eac-grid-cols") private var gridCols = 2
+    @AppStorage("eac-live-grid") private var liveGrid = false
     @AppStorage("eac-show-camera-names") private var showCameraNames = true
     @AppStorage("eac-show-clock") private var showClock = false
 
@@ -157,10 +158,8 @@ struct CamerasView: View {
         return Array(repeating: GridItem(.flexible(), spacing: 8), count: count)
     }
 
-    /// La vista Live mantiene tutte le telecamere dal vivo; la foto resta solo
-    /// come anteprima durante il collegamento del singolo player.
     private func isLive(_ camera: NvrCamera) -> Bool {
-        true
+        openedCamera == nil && (liveGrid || store.gridAudioCameraId == camera.id)
     }
 
     private func cameraButton(_ camera: NvrCamera) -> some View {
@@ -176,7 +175,7 @@ struct CamerasView: View {
                 openedCamera = camera
             }
         } label: {
-            CameraTile(camera: camera, live: isLive(camera), showName: showCameraNames)
+            CameraTile(camera: camera, live: isLive(camera), showName: showCameraNames, covered: openedCamera != nil)
                 .overlay(RoundedRectangle(cornerRadius: 14)
                     .stroke(moveSource == camera.id ? Theme.accent : .clear, lineWidth: 3))
         }
@@ -212,6 +211,11 @@ struct CamerasView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     QuickZones()
+                    Button { liveGrid.toggle() } label: {
+                        Chip(title: liveGrid ? "Anteprime" : "Live tutte",
+                             symbol: liveGrid ? "photo.on.rectangle" : "play.rectangle")
+                    }
+                    .buttonStyle(PressableButtonStyle())
                     Menu {
                         ForEach(store.availableViews) { view in
                             Button(view.name, systemImage: view.id == store.selectedViewId ? "checkmark" : "square.grid.2x2") {
@@ -295,13 +299,13 @@ private struct CameraTile: View {
     let camera: NvrCamera
     let live: Bool
     let showName: Bool
+    let covered: Bool
     @State private var player = AVPlayer()
     @State private var snapshotTick = 0
     @State private var streamReady = false
     @State private var streamMode = 0
     @State private var lastProgress = -1.0
     @State private var stalledTicks = 0
-    @State private var streamAttempt = 0
     @State private var streamDown = false
     @State private var streamUp = false
     @State private var downTicks = 0
@@ -312,7 +316,9 @@ private struct CameraTile: View {
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             Color.black
-            if !offline { CameraSnapshot(camera: camera, tick: snapshotTick).allowsHitTesting(false) }
+            if !covered && !offline && !streamReady {
+                CameraSnapshot(camera: camera, tick: snapshotTick, quick: true).allowsHitTesting(false)
+            }
             if live && !offline {
                 PlayerSurface(player: player, onReady: { streamReady = $0 })
                     .opacity(streamReady ? 1 : 0.01).allowsHitTesting(false)
@@ -338,7 +344,10 @@ private struct CameraTile: View {
         .aspectRatio(16/9, contentMode: .fit)
         .clipShape(RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).stroke(Theme.line))
-        .onAppear { if checkWanted { startStream() } }
+        .onAppear {
+            streamMode = camera.sub == true ? 1 : 0
+            if checkWanted { startStream() }
+        }
         .onChange(of: live) { _, enabled in
             if enabled && !camera.declaredOffline { startStream() }
             else { player.pause(); player.replaceCurrentItem(with: nil); streamReady = false }
@@ -347,18 +356,19 @@ private struct CameraTile: View {
             if isOffline { player.pause(); player.replaceCurrentItem(with: nil); streamReady = false }
             else if live && !streamUp { startStream() }
         }
-        .onDisappear { player.pause(); player.replaceCurrentItem(with: nil) }
+        .onDisappear { streamReady = false; player.pause(); player.replaceCurrentItem(with: nil) }
         .onChange(of: store.gridAudioCameraId) { _, id in player.isMuted = id != camera.id }
         .onReceive(Timer.publish(every: 3, on: .main, in: .common).autoconnect()) { _ in
             guard UIApplication.shared.applicationState == .active else { return }
+            guard !covered else { return }
             if !streamReady { snapshotTick += 1 }
+            guard live else { return }
             if offline && !camera.declaredOffline {
                 // ogni 30 secondi si ricontrolla se la telecamera è tornata
                 downTicks += 1
                 if downTicks >= 1 { downTicks = 0; startStream() }
                 return
             }
-            guard live else { return }
             if player.currentItem?.status == .failed {
                 store.requestReconnect()
                 streamMode = streamMode == 2 ? 0 : (store.baseURL?.port == 8766 ? 2 : streamMode + 1)
@@ -404,11 +414,10 @@ private struct CameraTile: View {
         .background(recordingBadge ? Color.red.opacity(0.85) : Theme.accent.opacity(0.75), in: Capsule())
     }
 
-    /// Il live si controlla per i riquadri dal vivo e per quelli che il registratore dà per staccati senza dirlo.
-    private var checkWanted: Bool { !camera.declaredOffline && (live || camera.looksOffline) }
+    private var checkWanted: Bool { !camera.declaredOffline && live }
 
     private func startStream() {
-        guard !camera.declaredOffline else { return }
+        guard checkWanted else { return }
         var query = [URLQueryItem(name: "src", value: camera.id)]
         if streamMode == 1 { query.append(URLQueryItem(name: "quality", value: "sub")) }
         if streamMode == 2 { query.append(URLQueryItem(name: "mode", value: "ts")) }
@@ -417,25 +426,11 @@ private struct CameraTile: View {
         lastProgress = -1
         stalledTicks = 0
         downTicks = 0
-        streamAttempt += 1
-        let attempt = streamAttempt
-        // il video parte subito; il controllo sulla telecamera gira in parallelo (prima si aspettava il controllo)
-        if live {
-            player.isMuted = store.gridAudioCameraId != camera.id
-            player.replaceCurrentItem(with: fastLiveItem(url))
-            player.playImmediately(atRate: 1)
-        }
+        player.isMuted = store.gridAudioCameraId != camera.id
+        player.replaceCurrentItem(with: fastLiveItem(url))
+        player.playImmediately(atRate: 1)
         streamDown = false
-        if live {
-            streamUp = true
-            return
-        }
-        Task {
-            let available = await store.liveAvailable(url)
-            guard attempt == streamAttempt else { return }
-            streamDown = available == false
-            streamUp = !streamDown
-        }
+        streamUp = true
     }
 }
 
@@ -508,8 +503,9 @@ struct CameraDetailView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if !offline {
-                CameraSnapshot(camera: activeCamera, tick: snapshotTick)
+            if !offline && !streamReady {
+                StartupPreview(camera: activeCamera, tick: snapshotTick)
+                    .id(activeCamera.id)
                     .aspectRatio(16/9, contentMode: .fit)
             }
             if offline {
@@ -536,7 +532,7 @@ struct CameraDetailView: View {
                 VStack {
                     topBar.modifier(QuickZonesRefresh())
                     if !streamReady && !offline {
-                        Text(streamMessage.isEmpty ? "Collegamento al live… Anteprima disponibile." : streamMessage)
+                        Text(streamMessage.isEmpty ? "Avvio alta qualità…" : streamMessage)
                             .font(.caption).foregroundStyle(.white)
                             .padding(10).background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
                             .padding(.top, 8)
@@ -788,6 +784,7 @@ struct CameraDetailView: View {
         downTicks = 0
         streamMessage = streamMode == 1 ? "Provo il profilo ONVIF leggero…" :
                         streamMode == 2 ? "Provo il formato video alternativo…" : ""
+        player.automaticallyWaitsToMinimizeStalling = false
         player.replaceCurrentItem(with: fastLiveItem(url))
         player.isMuted = !audioOn
         player.playImmediately(atRate: 1)
@@ -1170,28 +1167,40 @@ struct ZoomablePlayerSurface: UIViewRepresentable {
     }
 }
 
-private struct CameraSnapshot: View {
+struct CameraSnapshot: View {
     @EnvironmentObject private var store: NvrStore
     let camera: NvrCamera
     let tick: Int
+    var quick = false
 
+    @State private var image: UIImage?
+    @State private var failed = false
     var body: some View {
-        AsyncImage(url: store.endpoint("/eacnvr/snapshot", query: [
-            URLQueryItem(name: "cam", value: camera.id), URLQueryItem(name: "t", value: String(tick))
-        ])) { phase in
-            switch phase {
-            case .success(let image): image.resizable().scaledToFit()
-            case .failure: Theme.panel2.overlay {
+        let url = store.endpoint("/eacnvr/snapshot", query: [
+            URLQueryItem(name: "cam", value: camera.id), URLQueryItem(name: "t", value: String(tick)),
+            URLQueryItem(name: "quick", value: quick ? "1" : "0")
+        ])
+        ZStack {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit()
+            } else if failed {
                 Label("Istantanea non disponibile", systemImage: "video.slash")
                     .font(.caption2).foregroundStyle(Theme.dim).padding(8)
+            } else {
+                ProgressView().tint(.white)
             }
-            default: Theme.panel2.overlay {
-                VStack(spacing: 6) {
-                    ProgressView().tint(Theme.accent)
-                    Text("Collegamento live…")
-                        .font(.caption2).foregroundStyle(Theme.dim)
-                }
-            }
+        }
+        .task(id: url) {
+            guard let url else { return }
+            do {
+                let (data, response) = try await URLSession.shared.data(from: url)
+                guard !Task.isCancelled else { return }
+                guard (response as? HTTPURLResponse)?.statusCode == 200,
+                      let picture = UIImage(data: data) else { throw URLError(.cannotDecodeContentData) }
+                image = picture
+                failed = false
+            } catch {
+                if !Task.isCancelled { failed = true; image = nil }
             }
         }
     }
@@ -1203,7 +1212,6 @@ struct EventsView: View {
     @State private var error = ""
     @State private var filterLabel = ""
     @State private var filterCamera = ""
-    @State private var zoneHistory = false
     @State private var byDay = false
     @State private var selectedDate = Date()
     @State private var loading = false
@@ -1224,13 +1232,6 @@ struct EventsView: View {
                 Text(error).foregroundStyle(.orange).font(.footnote)
                     .padding(.horizontal, 14)
             }
-            Picker("Archivio", selection: $zoneHistory) {
-                Text("Tutti").tag(false)
-                Text("Rilevamenti Solo zone").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 12)
-            .onChange(of: zoneHistory) { _, _ in filterLabel = ""; filterCamera = "" }
             HStack {
                 Picker("Periodo", selection: $byDay) {
                     Text("Recenti").tag(false)
@@ -1253,7 +1254,7 @@ struct EventsView: View {
                 ContentUnavailableView(events.isEmpty ? "Nessun evento" : "Nessun risultato",
                                        systemImage: events.isEmpty ? "sparkles" : "line.3.horizontal.decrease.circle",
                                        description: Text(events.isEmpty
-                                           ? (zoneHistory ? "Qui trovi le persone rilevate con Solo zone attivo." : "L'edizione AI mostra qui persone, veicoli e animali rilevati.")
+                                           ? "L'edizione AI mostra qui persone, veicoli e animali rilevati."
                                            : "Prova a togliere i filtri per vedere più eventi."))
                 Spacer()
             } else {
@@ -1272,7 +1273,7 @@ struct EventsView: View {
         .navigationTitle("Eventi AI")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
-        .task(id: selectedDay + (zoneHistory ? "-zones" : "-all")) { await refresh() }
+        .task(id: selectedDay) { await refresh() }
     }
 
     private var header: some View {
@@ -1449,7 +1450,6 @@ struct EventsView: View {
     private func refresh() async {
         let request = UUID()
         let day = selectedDay
-        let zones = zoneHistory
         refreshID = request
         loading = true
         events = []
@@ -1457,9 +1457,7 @@ struct EventsView: View {
         defer { if refreshID == request { loading = false } }
         do {
             let loaded: [NvrEvent]
-            if zones {
-                loaded = try await store.zoneEvents(day: day)
-            } else if day.isEmpty {
+            if day.isEmpty {
                 loaded = try await store.events()
             } else {
                 loaded = try await store.events(on: day)
@@ -1778,7 +1776,7 @@ struct NotificationsSettingsView: View {
 /// Live che parte appena c'è il primo pezzo: poco buffer davanti (si resta vicini al momento attuale).
 func fastLiveItem(_ url: URL) -> AVPlayerItem {
     let item = AVPlayerItem(url: url)
-    item.preferredForwardBufferDuration = 1
+    item.preferredForwardBufferDuration = 0.4
     item.automaticallyPreservesTimeOffsetFromLive = true
     return item
 }
