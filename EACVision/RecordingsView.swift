@@ -58,7 +58,7 @@ struct RecordingsView: View {
                 if !error.isEmpty { errorBanner }
                 cameraPicker
                 if hasSegmentAudio == false {
-                    Label("Questo tratto della registrazione Ã¨ senza traccia audio.", systemImage: "speaker.slash")
+                    Label("Questo tratto della registrazione è senza traccia audio.", systemImage: "speaker.slash")
                         .font(.caption).foregroundStyle(.orange)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -105,9 +105,9 @@ struct RecordingsView: View {
                   let index = segments.firstIndex(where: { $0.name == activeName }),
                   index + 1 < segments.count else { return }
             let next = segments[index + 1]
-            // La notifica arriva spesso PRIMA che AVQueuePlayer passi al pezzo in coda: se il pezzo dopo Ã¨ giÃ 
+            // La notifica arriva spesso PRIMA che AVQueuePlayer passi al pezzo in coda: se il pezzo dopo è già
             // in coda non si tocca il player (ricaricarlo azzerava il video: lampo nero ogni 30 s). Si mette in
-            // coda quello ancora dopo, cosÃ¬ ce n'Ã¨ sempre uno pronto.
+            // coda quello ancora dopo, così ce n'è sempre uno pronto.
             let queued = player.items().contains { $0 !== ended }
             if queued {
                 activeName = next.name
@@ -232,7 +232,7 @@ struct RecordingsView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(dayProtected ? .orange : Theme.accent)
-                Text(protectionMessage.isEmpty ? (dayProtected ? "Non verrÃ  cancellato automaticamente" : "Conservazione automatica attiva") : protectionMessage)
+                Text(protectionMessage.isEmpty ? (dayProtected ? "Non verrà cancellato automaticamente" : "Conservazione automatica attiva") : protectionMessage)
                     .font(.caption).foregroundStyle(protectionMessage.isEmpty ? Theme.dim : .orange)
             }
         }
@@ -276,7 +276,7 @@ struct RecordingsView: View {
                         .background(.black.opacity(0.68), in: Capsule())
                     Spacer()
                     if zoom > 1.05 && !dragging {
-                        Text("\(zoom.formatted(.number.precision(.fractionLength(1))))Ã—")
+                        Text("\(zoom.formatted(.number.precision(.fractionLength(1))))×")
                             .font(.caption.bold()).padding(.horizontal, 9).padding(.vertical, 6)
                             .background(.black.opacity(0.68), in: Capsule())
                     }
@@ -348,13 +348,13 @@ struct RecordingsView: View {
                             Spacer()
                             Menu {
                                 ForEach([0.5, 1.0, 2.0, 4.0, 8.0, 16.0], id: \.self) { value in
-                                    Button("\(value.formatted())Ã—") {
+                                    Button("\(value.formatted())×") {
                                         speed = value
                                         if player.rate > 0 { player.defaultRate = Float(value); player.rate = Float(value) }
                                     }
                                 }
                             } label: {
-                                Label("\(speed.formatted())Ã—", systemImage: "speedometer")
+                                Label("\(speed.formatted())×", systemImage: "speedometer")
                                     .font(.caption.bold())
                             }
                         }
@@ -416,13 +416,13 @@ struct RecordingsView: View {
                 Spacer()
                 Menu {
                     ForEach([0.5, 1.0, 2.0, 4.0, 8.0, 16.0], id: \.self) { value in
-                        Button("\(value.formatted())Ã—", systemImage: speed == value ? "checkmark" : "speedometer") {
+                        Button("\(value.formatted())×", systemImage: speed == value ? "checkmark" : "speedometer") {
                             speed = value
                             if player.rate > 0 { player.defaultRate = Float(value); player.rate = Float(value) }
                         }
                     }
                 } label: {
-                    Label("\(speed.formatted())Ã—", systemImage: "speedometer")
+                    Label("\(speed.formatted())×", systemImage: "speedometer")
                 }
             }
             .font(.caption.bold())
@@ -433,7 +433,7 @@ struct RecordingsView: View {
                 Spacer()
                 Button { setZoom(max(1, zoom - 0.5)) } label: { Image(systemName: "minus.magnifyingglass") }
                     .accessibilityLabel("Riduci zoom")
-                Text("\(zoom.formatted(.number.precision(.fractionLength(1))))Ã—")
+                Text("\(zoom.formatted(.number.precision(.fractionLength(1))))×")
                     .font(.caption.monospacedDigit()).foregroundStyle(Theme.dim).frame(minWidth: 34)
                 Button { setZoom(min(6, zoom + 0.5)) } label: { Image(systemName: "plus.magnifyingglass") }
                     .accessibilityLabel("Aumenta zoom")
@@ -752,7 +752,7 @@ struct RecordingsView: View {
         guard let segment = segments.first(where: {
             $0.start <= target + 5 && target + 5 < $0.start + $0.dur
         }) else {
-            error = "Il video dellâ€™evento Ã¨ in preparazioneâ€¦"
+            error = "Il video dell’evento è in preparazione…"
             scheduleEventRetry()
             return
         }
@@ -767,7 +767,7 @@ struct RecordingsView: View {
         guard armedJump != nil else { return }
         guard Date() < eventRetryUntil else {
             armedJump = nil
-            error = "La registrazione dellâ€™evento non Ã¨ ancora disponibile. Riprova tra poco."
+            error = "La registrazione dell’evento non è ancora disponibile. Riprova tra poco."
             return
         }
         eventRetryTask = Task {
@@ -831,14 +831,14 @@ struct RecordingsView: View {
                 guard playRequest == request else { return }
                 seekingPlayback = false
                 guard finished else { return }
-                player.defaultRate = Float(speed)   // la velocitÃ  resta anche al passaggio al pezzo successivo
+                player.defaultRate = Float(speed)   // la velocità resta anche al passaggio al pezzo successivo
                 player.playImmediately(atRate: Float(speed))
                 playing = true
             }
         }
     }
 
-    /// Mette in coda il pezzo [from] (se c'Ã¨ e non Ã¨ giÃ  in coda) dopo [after].
+    /// Mette in coda il pezzo [from] (se c'è e non è già in coda) dopo [after].
     private func enqueue(from index: Int, after: AVPlayerItem?) {
         guard index < segments.count, let url = store.endpoint(segments[index].url) else { return }
         if player.items().contains(where: { ($0.asset as? AVURLAsset)?.url == url }) { return }
@@ -882,7 +882,7 @@ struct RecordingsView: View {
             days = loaded
             let waitingForDay = armedJump.map { jump in !days.contains(where: { $0.day == jump.day }) } ?? false
             if waitingForDay {
-                error = "Il video dellâ€™evento Ã¨ in preparazioneâ€¦"
+                error = "Il video dell’evento è in preparazione…"
                 loadingSegments = false
                 scheduleEventRetry()
                 return

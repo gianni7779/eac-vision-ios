@@ -18,11 +18,11 @@ struct NvrCamera: Identifiable, Decodable, Hashable {
     let talk: Bool?
     let settings: Bool?
 
-    /// Il registratore la dÃ  per staccata (spenta o senza rete).
+    /// Il registratore la dà per staccata (spenta o senza rete).
     var declaredOffline: Bool { online == false }
 
-    /// Con i registratori che non dicono se Ã¨ collegata: ha registrazioni ma ora non registra. Ãˆ solo un indizio,
-    /// finchÃ© il live non dimostra il contrario.
+    /// Con i registratori che non dicono se è collegata: ha registrazioni ma ora non registra. È solo un indizio,
+    /// finché il live non dimostra il contrario.
     var looksOffline: Bool { online == nil && recorded == true && recording == false }
 }
 
@@ -219,7 +219,7 @@ final class NvrStore: ObservableObject {
     @Published var selectedTab: AppTab = .live
     @Published var pendingJump: RecordingJump?
     @Published var pendingLiveCamera: LiveCameraRequest?
-    /// Rilevamento appena arrivato dal registratore: mostra il banner in app finchÃ© lo apri o scade.
+    /// Rilevamento appena arrivato dal registratore: mostra il banner in app finché lo apri o scade.
     @Published var detection: NvrEvent?
     private(set) var baseURL: URL?
     private(set) var key = KeyStore.read()
@@ -254,7 +254,7 @@ final class NvrStore: ObservableObject {
         if connected { startReconnectLoop() }
     }
 
-    // MARK: Notifiche in app (rilevamenti del registratore mentre l'app Ã¨ aperta)
+    // MARK: Notifiche in app (rilevamenti del registratore mentre l'app è aperta)
 
     private func startDetectionWatcher() {
         guard detectionTask == nil else { return }
@@ -444,7 +444,7 @@ final class NvrStore: ObservableObject {
 
     func endpoint(_ path: String, query: [URLQueryItem] = []) -> URL? { url(path, query: query) }
 
-    /// Il live della telecamera c'Ã¨? Il registratore risponde con una scaletta vuota (o un errore) quando non la
+    /// Il live della telecamera c'è? Il registratore risponde con una scaletta vuota (o un errore) quando non la
     /// raggiunge. nil = nemmeno il registratore risponde: non si sa.
     func liveAvailable(_ address: URL) async -> Bool? { await liveSession(address).available }
 
@@ -460,7 +460,7 @@ final class NvrStore: ObservableObject {
             guard let http = response as? HTTPURLResponse else { return (nil, nil) }
             guard http.statusCode == 200, !data.isEmpty else { return (false, nil) }
             let text = String(decoding: data, as: UTF8.self)
-            // scaletta principale: la riga del flusso (hls/playlist.m3u8?id=...) Ã¨ la sessione giÃ  avviata
+            // scaletta principale: la riga del flusso (hls/playlist.m3u8?id=...) è la sessione già avviata
             let variant = text.split(whereSeparator: \.isNewline).map(String.init)
                 .first { !$0.hasPrefix("#") && !$0.trimmingCharacters(in: .whitespaces).isEmpty && $0.contains("playlist.m3u8") }
             let session = variant.flatMap { URL(string: $0.trimmingCharacters(in: .whitespaces), relativeTo: address)?.absoluteURL }
@@ -559,7 +559,7 @@ final class NvrStore: ObservableObject {
         }
         guard let parsed = selected, let response else {
             if wrongKey { throw NvrError(message: "Codice delle app errato. Copialo dalle impostazioni dell'add-on EAC Vision.") }
-            throw NvrError(message: "Servizio video non raggiungibile. Controlla in HA â†’ EAC Vision â†’ Rete che la porta 8766 (senza AI) o 8767 (AI) sia pubblicata. Con Tailscale prova prima l'indirizzo /eacnvr/info in Safari. Dettaglio: \(lastError)")
+            throw NvrError(message: "Servizio video non raggiungibile. Controlla in HA → EAC Vision → Rete che la porta 8766 (senza AI) o 8767 (AI) sia pubblicata. Con Tailscale prova prima l'indirizzo /eacnvr/info in Safari. Dettaglio: \(lastError)")
         }
         let views: [NvrView] = (try? await fetch("/eacnvr/views", base: parsed, key: secret)) ?? []
         address = proposed.trimmingCharacters(in: .whitespacesAndNewlines)

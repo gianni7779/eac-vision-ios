@@ -89,7 +89,7 @@ private struct QuickZones: View {
                         catch { failure = true; await store.readQuickZones() }
                     }
                 } label: {
-                    Label(store.changingZones ? "Attendiâ€¦" : (active ? "Solo zone Â· ON" : "Solo zone"),
+                    Label(store.changingZones ? "Attendi…" : (active ? "Solo zone · ON" : "Solo zone"),
                           systemImage: active ? "checkmark.shield.fill" : "shield")
                         .font(.caption.bold()).lineLimit(1).fixedSize()
                         .padding(.horizontal, 12).frame(height: 40)
@@ -377,7 +377,7 @@ private struct CameraTile: View {
     @State private var streamUp = false
     @State private var downTicks = 0
     /// Staccata: lo dice il registratore, oppure il suo live non arriva. L'indizio dei registratori che non lo
-    /// dicono vale finchÃ© il live non dimostra il contrario.
+    /// dicono vale finché il live non dimostra il contrario.
     private var offline: Bool { camera.declaredOffline || streamDown || (camera.looksOffline && !streamUp) }
 
     var body: some View {
@@ -441,7 +441,7 @@ private struct CameraTile: View {
             if !streamReady { snapshotTick += 1 }
             guard live else { return }
             if offline && !camera.declaredOffline {
-                // ogni 30 secondi si ricontrolla se la telecamera Ã¨ tornata
+                // ogni 30 secondi si ricontrolla se la telecamera è tornata
                 downTicks += 1
                 if downTicks >= 1 { downTicks = 0; startStream() }
                 return
@@ -451,7 +451,7 @@ private struct CameraTile: View {
                 streamMode = streamMode == 2 ? 0 : (store.baseURL?.port == 8766 ? 2 : streamMode + 1)
             }
             if player.currentItem == nil || player.currentItem?.status == .failed {
-                // Il vecchio item puÃ² sparire dopo un riavvio del server senza
+                // Il vecchio item può sparire dopo un riavvio del server senza
                 // generare un errore AVPlayer: non lasciare il riquadro fermo.
                 startStream()
                 return
@@ -568,14 +568,14 @@ struct CameraDetailView: View {
     private var canTalk: Bool { quick?.talk ?? (activeCamera.talk == true) }
     private var canSettings: Bool { quick != nil || activeCamera.settings == true }
     /// Staccata: lo dice il registratore, oppure il suo live non arriva. L'indizio dei registratori che non lo
-    /// dicono vale finchÃ© il live non dimostra il contrario.
+    /// dicono vale finché il live non dimostra il contrario.
     private var offline: Bool { activeCamera.declaredOffline || streamDown || (activeCamera.looksOffline && !streamUp) }
-    /// ModalitÃ  PTZ: sul video restano solo il pad e il pulsante per chiuderlo.
+    /// Modalità PTZ: sul video restano solo il pad e il pulsante per chiuderlo.
     private var ptzMode: Bool { showPtzPanel && canPtz && !offline }
 
     private func scheduleControlsHide() {
         controlsHideTask?.cancel()
-        // col PTZ aperto i comandi restano sul video (trasparenti) finchÃ© non si chiude
+        // col PTZ aperto i comandi restano sul video (trasparenti) finché non si chiude
         guard controlsVisible, !showPtzPanel, !talking, wide || theatre else { return }
         controlsHideTask = Task {
             try? await Task.sleep(nanoseconds: 5_000_000_000)
@@ -656,7 +656,7 @@ struct CameraDetailView: View {
         .foregroundStyle(Color.white)
 
 
-        .confirmationDialog("Allarme Â· \(activeCamera.name)", isPresented: $showSiren, titleVisibility: .visible) {
+        .confirmationDialog("Allarme · \(activeCamera.name)", isPresented: $showSiren, titleVisibility: .visible) {
             Button("Fai suonare l'allarme", role: .destructive) { setSiren(true) }
             Button("Spegni l'allarme") { setSiren(false) }
         } message: {
@@ -736,7 +736,7 @@ struct CameraDetailView: View {
             guard visible, UIApplication.shared.applicationState == .active else { return }
             if !streamReady { snapshotTick += 1 }
             if offline && !activeCamera.declaredOffline {
-                // ogni 30 secondi si ricontrolla se la telecamera Ã¨ tornata
+                // ogni 30 secondi si ricontrolla se la telecamera è tornata
                 downTicks += 1
                 if downTicks >= 1 { downTicks = 0; start() }
                 return
@@ -746,7 +746,7 @@ struct CameraDetailView: View {
                 streamMode = streamMode == 2 ? 0 : (store.baseURL?.port == 8766 ? 2 : streamMode + 1)
             }
             if player.currentItem == nil || player.currentItem?.status == .failed {
-                // Dopo un riavvio di Home Assistant l'HLS precedente puÃ² essere
+                // Dopo un riavvio di Home Assistant l'HLS precedente può essere
                 // rimosso senza error callback: ricollega anche da qui.
                 start()
                 return
@@ -899,7 +899,7 @@ struct CameraDetailView: View {
     private var rightNow: some View {
         HStack(alignment: .top, spacing: 4) {
             LiveTool(name: audioOn ? "Silenzia" : "Audio", icon: audioOn ? "speaker.wave.2.fill" : "speaker.slash", active: audioOn) { toggleAudio() }
-            LiveTool(name: savingPhoto ? "Salvoâ€¦" : "Foto", icon: "camera") { if !savingPhoto { Task { await savePhoto() } } }
+            LiveTool(name: savingPhoto ? "Salvo…" : "Foto", icon: "camera") { if !savingPhoto { Task { await savePhoto() } } }
             if canPtz {
                 LiveTool(name: "Muovi", icon: "arrow.up.and.down.and.arrow.left.and.right") { showPtzPanel = true }
             }
@@ -927,7 +927,7 @@ struct CameraDetailView: View {
     }
 
     private var talkButton: some View {
-        TalkHoldTile(title: talking ? "In ascolto" : (sendingTalk ? "Invioâ€¦" : "Parla"),
+        TalkHoldTile(title: talking ? "In ascolto" : (sendingTalk ? "Invio…" : "Parla"),
                      active: talking, onStart: { talkStart() }, onStop: { talkStop() })
     }
 
@@ -978,7 +978,7 @@ struct CameraDetailView: View {
                     Image(systemName: "scope").font(.title2).foregroundStyle(Theme.accentSoft).frame(width: 42, height: 42)
                     ptzButton("Destra", symbol: "chevron.right", direction: "right")
                 }
-                ptzButton("GiÃ¹", symbol: "chevron.down", direction: "down")
+                ptzButton("Giù", symbol: "chevron.down", direction: "down")
             }.padding(4).background(Theme.glass, in: Circle()).overlay(Circle().strokeBorder(Theme.line))
             VStack(spacing: 12) {
                 Text("Movimento").font(.subheadline.bold())
@@ -1024,8 +1024,8 @@ struct CameraDetailView: View {
         lastProgress = -1
         stalledTicks = 0
         downTicks = 0
-        streamMessage = streamMode == 1 ? "Provo il profilo ONVIF leggeroâ€¦" :
-                        streamMode == 2 ? "Provo il formato video alternativoâ€¦" : ""
+        streamMessage = streamMode == 1 ? "Provo il profilo ONVIF leggero…" :
+                        streamMode == 2 ? "Provo il formato video alternativo…" : ""
         player.automaticallyWaitsToMinimizeStalling = true
         player.replaceCurrentItem(with: bufferedLiveItem(url, grid: false))
         if audioOn && !talking { VisionAudio.activate() }
@@ -1110,7 +1110,7 @@ struct CameraDetailView: View {
             if ok {
                 talking = true
                 player.isMuted = true
-                photoMessage = "Parla oraâ€¦ rilascia per inviare"
+                photoMessage = "Parla ora… rilascia per inviare"
                 Haptics.tap()
             } else {
                 showMessage("Per parlare consenti l'uso del microfono in Impostazioni > EAC Vision")
@@ -1127,7 +1127,7 @@ struct CameraDetailView: View {
         guard let file = recording else { showMessage("Tieni premuto Parla mentre parli"); return }
         let selected = activeCamera
         sendingTalk = true
-        photoMessage = "Invio il messaggio alla telecameraâ€¦"
+        photoMessage = "Invio il messaggio alla telecamera…"
         Task {
             do { try await store.talk(camera: selected, file: file); showMessage("Messaggio riprodotto dalla telecamera"); Haptics.success() }
             catch { showMessage(error.localizedDescription); Haptics.warning() }
@@ -1147,7 +1147,7 @@ struct CameraDetailView: View {
 
     private func savePhoto() async {
         savingPhoto = true
-        photoMessage = "Scarico la fotoâ€¦"
+        photoMessage = "Scarico la foto…"
         do {
             let image = try await fetchSnapshot()
             saveToPhotos(image)
@@ -1207,7 +1207,7 @@ struct CameraDetailView: View {
     }
 }
 
-/// Tasto "Parla": registra finchÃ© lo tieni premuto, al rilascio invia.
+/// Tasto "Parla": registra finché lo tieni premuto, al rilascio invia.
 private struct TalkHoldTile: View {
     let title: String
     let active: Bool
@@ -1476,7 +1476,7 @@ struct EventsView: View {
             filterRow
             if loading && events.isEmpty {
                 Spacer()
-                ProgressView("Carico gli eventiâ€¦")
+                ProgressView("Carico gli eventi…")
                 Spacer()
             } else if filtered.isEmpty && error.isEmpty {
                 Spacer()
@@ -1484,7 +1484,7 @@ struct EventsView: View {
                                        systemImage: events.isEmpty ? "sparkles" : "line.3.horizontal.decrease.circle",
                                        description: Text(events.isEmpty
                                            ? "L'edizione AI mostra qui persone, veicoli e animali rilevati."
-                                           : "Prova a togliere i filtri per vedere piÃ¹ eventi."))
+                                           : "Prova a togliere i filtri per vedere più eventi."))
                 Spacer()
             } else {
                 ScrollView {
@@ -1782,7 +1782,7 @@ struct ConnectionView: View {
                             Text("In casa puoi inserire l'IP o l'indirizzo normale di Home Assistant, anche con :8123. EAC Vision prova automaticamente la porta 8766 e la 8767.")
                             Text("Tailscale: usa l'IP 100.x.y.z del dispositivo HA e verifica da Safari che http://100.x.y.z:8766/eacnvr/info (o :8767 per AI) si apra.")
                             Text("DuckDNS: usa https://tuodominio.duckdns.org con un proxy HTTPS che inoltra /eacnvr/. L'indirizzo HA sulla porta 8123 non basta.")
-                            Text("Il codice si trova in EAC Vision Home Assistant â†’ Impostazioni â†’ PC, TV e telefono.")
+                            Text("Il codice si trova in EAC Vision Home Assistant → Impostazioni → PC, TV e telefono.")
                                 .foregroundStyle(Theme.dim)
                         }
                     }
@@ -1813,7 +1813,7 @@ struct ConnectionView: View {
                         }
                     }
                 }
-                Text("EAC Vision Â· Electronic Ascione Company")
+                Text("EAC Vision · Electronic Ascione Company")
                     .font(.caption2).foregroundStyle(Theme.dim)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.bottom, 6)
@@ -1861,7 +1861,7 @@ struct ConnectionView: View {
         } label: {
             HStack(spacing: 8) {
                 if busy { ProgressView().tint(.white) }
-                Text(busy ? "Collegamentoâ€¦" : "Collega")
+                Text(busy ? "Collegamento…" : "Collega")
             }
             .font(.subheadline.bold())
             .frame(maxWidth: .infinity)
@@ -1901,7 +1901,7 @@ struct NotificationsSettingsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 SectionCard(title: "AVVISI NELL'APP", symbol: "macwindow.badge.clock") {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Mentre EAC Vision Ã¨ aperta: banner in alto con la foto del rilevamento (persona, veicolo, animale o movimento); lo tocchi e si apre il live di quella telecamera.")
+                        Text("Mentre EAC Vision è aperta: banner in alto con la foto del rilevamento (persona, veicolo, animale o movimento); lo tocchi e si apre il live di quella telecamera.")
                             .foregroundStyle(Theme.dim)
                         Toggle("Persone con Solo zone anche ad avvisi spenti", isOn: $zoneAlerts)
                         Toggle("Notifiche in app", isOn: Binding(
@@ -1912,7 +1912,7 @@ struct NotificationsSettingsView: View {
                 }
                 SectionCard(title: "AVVISI SUL TELEFONO", symbol: "bell.badge.fill") {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("EAC Vision invia gli avvisi tramite Home Assistant Companion anche quando EAC Vision Ã¨ chiusa. Seleziona questo iPhone. Per gli eventi affidati a Companion non viene mostrato anche il banner interno.")
+                        Text("EAC Vision invia gli avvisi tramite Home Assistant Companion anche quando EAC Vision è chiusa. Seleziona questo iPhone. Per gli eventi affidati a Companion non viene mostrato anche il banner interno.")
                             .foregroundStyle(Theme.dim)
                         if targets.isEmpty {
                             Text("Nessun dispositivo Companion disponibile. Controlla che l'app Home Assistant sia collegata e abbia il permesso di mostrare notifiche.")
@@ -1929,7 +1929,7 @@ struct NotificationsSettingsView: View {
                             if supportedLabels.contains("animale") { Toggle("Animali", isOn: $animal) }
                             if supportedLabels.contains("veicolo") { Toggle("Veicoli", isOn: $vehicle) }
                             if supportedLabels.contains("movimento") { Toggle("Movimento ONVIF", isOn: $motion) }
-                            Button(busy ? "Salvataggioâ€¦" : "Salva avvisi") { Task { await save() } }
+                            Button(busy ? "Salvataggio…" : "Salva avvisi") { Task { await save() } }
                                 .buttonStyle(.borderedProminent).tint(Theme.accent)
                                 .disabled(busy || target.isEmpty || selectedLabels.isEmpty)
                             Button("Invia notifica di prova", systemImage: "bell") { Task { await test() } }
