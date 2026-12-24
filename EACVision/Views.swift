@@ -1203,6 +1203,7 @@ struct EventsView: View {
     @State private var error = ""
     @State private var filterLabel = ""
     @State private var filterCamera = ""
+    @State private var zoneHistory = false
     @State private var byDay = false
     @State private var selectedDate = Date()
     @State private var loading = false
@@ -1223,6 +1224,13 @@ struct EventsView: View {
                 Text(error).foregroundStyle(.orange).font(.footnote)
                     .padding(.horizontal, 14)
             }
+            Picker("Archivio", selection: $zoneHistory) {
+                Text("Tutti").tag(false)
+                Text("Rilevamenti Solo zone").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, 12)
+            .onChange(of: zoneHistory) { _, _ in filterLabel = ""; filterCamera = "" }
             HStack {
                 Picker("Periodo", selection: $byDay) {
                     Text("Recenti").tag(false)
@@ -1245,7 +1253,7 @@ struct EventsView: View {
                 ContentUnavailableView(events.isEmpty ? "Nessun evento" : "Nessun risultato",
                                        systemImage: events.isEmpty ? "sparkles" : "line.3.horizontal.decrease.circle",
                                        description: Text(events.isEmpty
-                                           ? "L'edizione AI mostra qui persone, veicoli e animali rilevati."
+                                           ? (zoneHistory ? "Qui trovi le persone rilevate con Solo zone attivo." : "L'edizione AI mostra qui persone, veicoli e animali rilevati.")
                                            : "Prova a togliere i filtri per vedere più eventi."))
                 Spacer()
             } else {
@@ -1264,7 +1272,7 @@ struct EventsView: View {
         .navigationTitle("Eventi AI")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .navigationBar)
-        .task(id: selectedDay) { await refresh() }
+        .task(id: selectedDay + (zoneHistory ? "-zones" : "-all")) { await refresh() }
     }
 
     private var header: some View {
@@ -1441,6 +1449,7 @@ struct EventsView: View {
     private func refresh() async {
         let request = UUID()
         let day = selectedDay
+        let zones = zoneHistory
         refreshID = request
         loading = true
         events = []
@@ -1448,7 +1457,9 @@ struct EventsView: View {
         defer { if refreshID == request { loading = false } }
         do {
             let loaded: [NvrEvent]
-            if day.isEmpty {
+            if zones {
+                loaded = try await store.zoneEvents(day: day)
+            } else if day.isEmpty {
                 loaded = try await store.events()
             } else {
                 loaded = try await store.events(on: day)

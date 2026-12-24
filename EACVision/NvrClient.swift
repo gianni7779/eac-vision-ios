@@ -109,6 +109,7 @@ struct NvrEvent: Identifiable, Codable {
     let seq: Int64?
     let companion: Bool?
     let zones_only: Bool?
+    let in_zone: Bool?
     let id: String
     let cam: String
     let camName: String
@@ -637,6 +638,13 @@ final class NvrStore: ObservableObject {
 
     func noise(for camera: NvrCamera, day: String) async throws -> [NvrNoiseLevel] {
         try await fetch("/eacnvr/noise", query: [URLQueryItem(name: "cam", value: camera.id), URLQueryItem(name: "day", value: day)])
+    }
+
+    func zoneEvents(day: String) async throws -> [NvrEvent] {
+        var query = [URLQueryItem(name: "scope", value: "zones")]
+        query.append(day.isEmpty ? URLQueryItem(name: "limit", value: "100") : URLQueryItem(name: "day", value: day))
+        let rows: [NvrEvent] = try await fetch("/eacnvr/events", query: query)
+        return rows.filter { $0.zones_only == true && $0.label == "persona" && $0.in_zone != false }
     }
 
     func events(limit: Int = 100) async throws -> [NvrEvent] {
