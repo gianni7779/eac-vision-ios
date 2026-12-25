@@ -304,6 +304,7 @@ struct CamerasView: View {
                     }
                     QuickZones()
                     GlobalSirens()
+                    MP3LibraryButton()
                     Menu {
                         ForEach(store.availableViews) { view in
                             Button(view.name, systemImage: view.id == store.selectedViewId ? "checkmark" : "square.grid.2x2") {
