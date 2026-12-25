@@ -15,7 +15,7 @@ private enum SiteVault {
         var q = query
         q[kSecReturnData as String] = true
         var item: CFTypeRef?
-        guard SecItemCopyMatching(q,&item) == errSecSuccess, let d = item as? Data else { return [] }
+        guard SecItemCopyMatching(q as CFDictionary,&item) == errSecSuccess, let d = item as? Data else { return [] }
         return (try? JSONDecoder().decode([VisionSite].self,from:d)) ?? []
     }
     static func put(_ sites: [VisionSite]) -> Bool {
