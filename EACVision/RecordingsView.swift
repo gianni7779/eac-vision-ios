@@ -39,7 +39,10 @@ struct RecordingsView: View {
     @State private var armedJump: RecordingJump?
     @State private var eventRetryTask: Task<Void, Never>?
     @State private var eventRetryUntil = Date.distantPast
-    @State private var eventLimit = 8
+    @State private var eventKind = ""
+    @State private var visibleEvents: [NvrEvent] = []
+    @State private var selectedEvent: Int?
+    @State private var unavailableEvent = false
     @State private var loadingSegments = false
     @State private var loadRequest = UUID()
 
@@ -63,10 +66,12 @@ struct RecordingsView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 dayPicker
-                recordingStage
+                VStack(spacing: 8) {
+                    recordingStage
+                    if !recordingEvents.isEmpty { eventsCard }
+                }
                 timelineCard
                 playbackControls
-                eventsCard
             }
             .padding(.horizontal, 14)
             .padding(.top, inStack ? 10 : 18)
@@ -359,8 +364,9 @@ struct RecordingsView: View {
                             }
                         }
                         timelineTrack
-                        HStack(spacing: 24) {
-                            Spacer()
+                        HStack(spacing: 12) {
+                            Spacer(minLength: 0)
+                            if !visibleEvents.isEmpty { stepButton(-1) }
                             Button { play(at: max(0, seconds - 10)) } label: {
                                 Image(systemName: "gobackward.10").font(.title2)
                             }
@@ -372,7 +378,8 @@ struct RecordingsView: View {
                             Button { play(at: min(86399, seconds + 10)) } label: {
                                 Image(systemName: "goforward.10").font(.title2)
                             }
-                            Spacer()
+                            if !visibleEvents.isEmpty { stepButton(1) }
+                            Spacer(minLength: 0)
                         }
                         .disabled(segments.isEmpty)
                     }
@@ -612,65 +619,153 @@ struct RecordingsView: View {
         .frame(height: 40)
     }
 
-    private var eventsCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                sectionLabel("EVENTI DEL GIORNO", symbol: "sparkles")
-                Spacer()
-                Text("\(recordingEvents.count)").font(.caption.bold()).foregroundStyle(Theme.accentSoft)
-                    .padding(.horizontal, 9).padding(.vertical, 5)
-                    .background(Theme.accent.opacity(0.18), in: Capsule())
+    // La fila mantiene la propria posizione mentre il video avanza. Si sposta
+    // solo su richiesta, così si può cercare un altro evento durante il replay.
+    private func filterEvents(_ kind: String) {
+        eventKind = kind
+        visibleEvents = kind.isEmpty ? recordingEvents : recordingEvents.filter { $0.label == kind }
+        selectedEvent = nil
+    }
+
+    private func playEvent(_ index: Int) {
+        guard visibleEvents.indices.contains(index) else { return }
+        let event = visibleEvents[index]
+        let at = event.start / 1000
+        guard let segment = segments.first(where: { $0.start <= at && at < $0.start + $0.dur }) else {
+            selectedEvent = index
+            unavailableEvent = true
+            return
+        }
+        let from = at - 5
+        let hasLead = segments.contains { $0.start <= from && from < $0.start + $0.dur }
+        armedJump = nil
+        eventRetryTask?.cancel()
+        Haptics.tap()
+        play(at: max(0, (hasLead ? from : segment.start) - dayStart))
+        selectedEvent = index
+    }
+
+    private func stepEvent(_ direction: Int) {
+        guard !visibleEvents.isEmpty else { return }
+        if let index = selectedEvent {
+            playEvent(index + direction)
+        } else {
+            let time = (dayStart + seconds) * 1000
+            let candidate = direction < 0
+                ? visibleEvents.lastIndex { $0.start <= time } ?? 0
+                : visibleEvents.firstIndex { $0.start >= time } ?? visibleEvents.count - 1
+            playEvent(candidate)
+        }
+    }
+
+    private func stepButton(_ direction: Int) -> some View {
+        let enabled = !visibleEvents.isEmpty && !segments.isEmpty &&
+            (selectedEvent.map { visibleEvents.indices.contains($0 + direction) } ?? true)
+        return Button { stepEvent(direction) } label: {
+            Image(systemName: direction < 0 ? "chevron.left" : "chevron.right")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(Theme.accentSoft)
+                .frame(width: 44, height: 42)
+                .background(Theme.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
+        }
+        .accessibilityLabel(direction < 0 ? "Rilevamento precedente" : "Rilevamento successivo")
+        .disabled(!enabled).opacity(enabled ? 1 : 0.35)
+    }
+
+    private var detectionMenu: some View {
+        Menu {
+            ForEach(["", "persona", "veicolo", "animale"], id: \.self) { kind in
+                Button {
+                    filterEvents(kind)
+                } label: {
+                    Label(kind.isEmpty ? "Tutti" : kind.capitalized,
+                          systemImage: kind == eventKind ? "checkmark" : (kind.isEmpty ? "square.grid.2x2" : eventSymbol(kind)))
+                }
             }
-            if recordingEvents.isEmpty {
-                Text("Nessun evento rilevato in questa giornata.")
-                    .font(.subheadline).foregroundStyle(Theme.dim).padding(.vertical, 8)
+            Divider()
+            Button("Primo evento") { playEvent(0) }.disabled(visibleEvents.isEmpty)
+            Button("Ultimo evento") { playEvent(visibleEvents.count - 1) }.disabled(visibleEvents.isEmpty)
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "line.3.horizontal.decrease.circle")
+                Text(eventKind.isEmpty ? "Rilevamenti" : eventKind.capitalized)
+            }
+            .font(.subheadline.bold()).lineLimit(1).minimumScaleFactor(0.76)
+            .foregroundStyle(Theme.accentSoft).frame(minHeight: 40)
+        }
+        .accessibilityLabel("Filtra rilevamenti, " + (eventKind.isEmpty ? "tutti" : eventKind))
+    }
+
+    private func detectionTile(_ index: Int, _ event: NvrEvent, _ start: Double) -> some View {
+        let selected = selectedEvent == index
+        let color = eventColor(event.label)
+        let time = clock(event.start / 1000 - start)
+        let score = event.score > 0 ? "\(Int((event.score * 100).rounded()))%" : ""
+        let duration = Int(max(0, ((event.end ?? event.start) - event.start) / 1000).rounded())
+        let length = duration > 0 ? (duration < 60 ? "\(duration) s" : "\(duration / 60)m \(duration % 60)s") : ""
+        return Button { playEvent(index) } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 5) {
+                    Image(systemName: eventSymbol(event.label)).foregroundStyle(color)
+                    Text(event.label.capitalized).foregroundStyle(.white)
+                    Spacer(minLength: 0)
+                    Image(systemName: selected ? "checkmark.circle.fill" : "play.fill")
+                        .foregroundStyle(selected ? Theme.accentSoft : Theme.dim)
+                }.font(.system(size: 12, weight: .semibold))
+                Text(time).font(.system(size: 17, weight: .bold, design: .monospaced))
+                    .foregroundStyle(selected ? Theme.accentSoft : .white)
+                HStack { Text(length); Spacer(minLength: 1); Text(score) }
+                    .font(.system(size: 10, weight: .medium)).foregroundStyle(Theme.dim)
+            }
+            .lineLimit(1).minimumScaleFactor(0.85)
+            .padding(.horizontal, 10).frame(width: 132, height: 78)
+            .background(selected ? Theme.accent.opacity(0.14) : Theme.panel2, in: RoundedRectangle(cornerRadius: 13))
+            .overlay(RoundedRectangle(cornerRadius: 13).stroke(selected ? Theme.accentSoft : Theme.line))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(event.label) alle \(time), \(length) \(score)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private var eventsCard: some View {
+        let start = dayStart
+        let items = visibleEvents
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                detectionMenu
+                Text(selectedEvent.map { "\($0 + 1)/\(visibleEvents.count)" } ?? "\(visibleEvents.count)")
+                    .font(.caption.monospacedDigit().bold()).foregroundStyle(Theme.dim)
+                    .minimumScaleFactor(0.7).lineLimit(1)
+                Spacer(minLength: 0)
+                stepButton(-1)
+                stepButton(1)
+            }
+            if visibleEvents.isEmpty {
+                Text(eventKind.isEmpty ? "Nessun rilevamento in questa giornata." : "Nessun evento per questo filtro.")
+                    .font(.caption).foregroundStyle(Theme.dim)
             } else {
-                ForEach(Array(recordingEvents.prefix(eventLimit))) { event in
-                    Button {
-                        Haptics.tap()
-                        play(at: max(0, event.start / 1000 - dayStart - 5))
-                    } label: {
-                        HStack(spacing: 11) {
-                            Image(systemName: eventSymbol(event.label))
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(eventColor(event.label))
-                                .frame(width: 36, height: 36)
-                                .background(eventColor(event.label).opacity(0.16), in: RoundedRectangle(cornerRadius: 10))
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(event.label.capitalized).font(.subheadline.bold()).foregroundStyle(.white)
-                                Text(clock(event.start / 1000 - dayStart))
-                                    .font(.caption.monospacedDigit()).foregroundStyle(Theme.dim)
-                                if let end = event.end, end > event.start {
-                                    let s = Int(round((end - event.start) / 1000))
-                                    Text(s >= 60 ? "\(s / 60) min \(s % 60) s" : "\(s) s")
-                                        .font(.caption.monospacedDigit()).foregroundStyle(Theme.dim)
-                                }
+                ScrollViewReader { reader in
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(spacing: 9) {
+                            ForEach(items.indices, id: \.self) { index in
+                                detectionTile(index, items[index], start).id(index)
                             }
-                            Spacer()
-                            if event.score > 0 {
-                                Text("\(Int((event.score * 100).rounded()))%")
-                                    .font(.caption.bold()).foregroundStyle(Theme.dim)
-                            }
-                            Image(systemName: "play.circle.fill").font(.title3).foregroundStyle(Theme.accentSoft)
+                        }.padding(.horizontal, 1)
+                    }
+                    .defaultScrollAnchor(.trailing)
+                    .frame(height: 82)
+                    .onChange(of: selectedEvent) { _, value in
+                        if let value {
+                            withAnimation(.easeOut(duration: 0.18)) { reader.scrollTo(value, anchor: .center) }
                         }
-                        .padding(9)
-                        .background(Theme.panel2, in: RoundedRectangle(cornerRadius: 12))
                     }
-                    .buttonStyle(PressableButtonStyle())
                 }
-                if recordingEvents.count > 8 {
-                    Button(eventLimit >= recordingEvents.count ? "Mostra meno" : "Mostra altri eventi") {
-                        eventLimit = eventLimit >= recordingEvents.count ? 8 : min(recordingEvents.count, eventLimit + 20)
-                    }
-                    .font(.caption.bold()).foregroundStyle(Theme.accentSoft)
-                    .frame(maxWidth: .infinity).padding(.top, 4)
-                }
+                .id(eventKind)
             }
         }
-        .padding(15)
-        .background(Theme.glass, in: RoundedRectangle(cornerRadius: 18))
-        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Theme.line))
+        .alert("Video non disponibile a quest’ora", isPresented: $unavailableEvent) {
+            Button("OK", role: .cancel) {}
+        }
     }
 
     private func sectionLabel(_ title: String, symbol: String) -> some View {
@@ -786,6 +881,7 @@ struct RecordingsView: View {
 
     private func play(at value: Double) {
         guard let segment = segment(at: value) else { return }
+        selectedEvent = nil
         let offset = max(0, min(segment.dur - 0.1, dayStart + value - segment.start))
         seconds = max(0, min(86399, segment.start - dayStart + offset))
         playSegment(segment, offset: offset)
@@ -870,6 +966,8 @@ struct RecordingsView: View {
         hasSegmentAudio = nil
         segments = []
         recordingEvents = []
+        filterEvents("")
+        unavailableEvent = false
         noiseBins = [:]
         playRequest = UUID()
         player.pause()
@@ -920,6 +1018,8 @@ struct RecordingsView: View {
         previewUnavailable = false
         segments = []
         recordingEvents = []
+        filterEvents("")
+        unavailableEvent = false
         noiseBins = [:]
         setZoom(1)
         player.removeAllItems()
@@ -928,7 +1028,6 @@ struct RecordingsView: View {
             guard loadRequest == requestID, cameraId == selectedCamera && day == selectedDay else { return }
             segments = loaded.filter { $0.live != true && $0.dur > 0 }.sorted { $0.start < $1.start }
             activeName = ""
-            eventLimit = 8
             if armedJump != nil { seekToArmedJump() }
             else if let first = segments.first { play(at: max(0, first.start - dayStart)) }
             else { seconds = 0 }
@@ -937,9 +1036,10 @@ struct RecordingsView: View {
             let dayStartMs = dayStart * 1000
             let loadedEvents = ((try? await store.events(for: camera, day: selectedDay)) ?? [])
                 .filter { $0.cam == camera.id && $0.start >= dayStartMs && $0.start < dayStartMs + 86400000 }
-                .sorted { $0.start > $1.start }
+                .sorted { $0.start == $1.start ? $0.id < $1.id : $0.start < $1.start }
             guard loadRequest == requestID, cameraId == selectedCamera && day == selectedDay else { return }
             recordingEvents = loadedEvents
+            filterEvents("")
             Task {
                 let levels = (try? await store.noise(for: camera, day: selectedDay)) ?? []
                 guard loadRequest == requestID, cameraId == selectedCamera && day == selectedDay else { return }
