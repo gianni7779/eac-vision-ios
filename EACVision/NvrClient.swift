@@ -562,6 +562,15 @@ final class NvrStore: ObservableObject {
             throw NvrError(message: "Servizio video non raggiungibile. Controlla in HA → EAC Vision → Rete che la porta 8766 (senza AI) o 8767 (AI) sia pubblicata. Con Tailscale prova prima l'indirizzo /eacnvr/info in Safari. Dettaglio: \(lastError)")
         }
         let views: [NvrView] = (try? await fetch("/eacnvr/views", base: parsed, key: secret)) ?? []
+        if baseURL != parsed || key != secret {
+            pendingJump = nil
+            pendingLiveCamera = nil
+            detection = nil
+            quickZones = nil
+            zoneRevision += 1
+            inboxKey = ""
+            inbox = AlertInbox()
+        }
         address = proposed.trimmingCharacters(in: .whitespacesAndNewlines)
         baseURL = parsed
         key = secret

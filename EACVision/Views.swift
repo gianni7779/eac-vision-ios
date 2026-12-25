@@ -303,6 +303,7 @@ struct CamerasView: View {
                              symbol: liveGrid ? "photo.on.rectangle" : "play.fill", selected: true) { liveGrid.toggle() }
                     }
                     QuickZones()
+                    StationButtons()
                     GlobalSirens()
                     MP3LibraryButton()
                     Menu {
