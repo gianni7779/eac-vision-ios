@@ -927,11 +927,6 @@ struct RecordingsView: View {
             let loaded = try await store.segments(for: camera, day: selectedDay)
             guard loadRequest == requestID, cameraId == selectedCamera && day == selectedDay else { return }
             segments = loaded.filter { $0.live != true && $0.dur > 0 }.sorted { $0.start < $1.start }
-            let dayStartMs = dayStart * 1000
-            recordingEvents = ((try? await store.events(for: camera, day: selectedDay)) ?? [])
-                .filter { $0.cam == camera.id && $0.start >= dayStartMs && $0.start < dayStartMs + 86400000 }
-                .sorted { $0.start > $1.start }
-            guard loadRequest == requestID else { return }
             activeName = ""
             eventLimit = 8
             if armedJump != nil { seekToArmedJump() }
@@ -939,6 +934,12 @@ struct RecordingsView: View {
             else { seconds = 0 }
             if armedJump == nil { error = "" }
             loadingSegments = false
+            let dayStartMs = dayStart * 1000
+            let loadedEvents = ((try? await store.events(for: camera, day: selectedDay)) ?? [])
+                .filter { $0.cam == camera.id && $0.start >= dayStartMs && $0.start < dayStartMs + 86400000 }
+                .sorted { $0.start > $1.start }
+            guard loadRequest == requestID, cameraId == selectedCamera && day == selectedDay else { return }
+            recordingEvents = loadedEvents
             Task {
                 let levels = (try? await store.noise(for: camera, day: selectedDay)) ?? []
                 guard loadRequest == requestID, cameraId == selectedCamera && day == selectedDay else { return }
